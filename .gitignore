@@ -1,0 +1,6 @@
+node_modules/
+backend/node_modules/
+mimocare.db
+backend/mimocare.db
+.env
+.DS_Store
