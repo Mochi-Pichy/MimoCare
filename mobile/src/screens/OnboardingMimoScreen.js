@@ -1,170 +1,125 @@
 import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  SafeAreaView,
+  View, Text, TextInput, Pressable, ScrollView, Alert, ActivityIndicator,
+  KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
-import MimoAvatar from '../components/MimoAvatar';
+import PetAvatar from '../components/PetAvatar';
+import PetPicker from '../components/PetPicker';
 
 export default function OnboardingMimoScreen({ navigation }) {
-  const { theme, userId, mimo, setMimo, refreshAll } = useApp();
-  const [name, setName] = useState(mimo.name || 'MIMO');
-  const [species, setSpecies] = useState(mimo.species || 'original');
+  const { theme, userId, setMimo } = useApp();
+  const [species, setSpecies] = useState('perrito');
+  const [name, setName] = useState('Mimo');
   const [saving, setSaving] = useState(false);
 
-  async function handleStart() {
-    if (saving) return;
+  async function handleContinue() {
+    const finalName = name.trim() || 'Mimo';
     setSaving(true);
-    const cleanName = name.trim() || 'MIMO';
-
-    setMimo((prev) => ({ ...prev, name: cleanName, species }));
-    await api.saveCache({ mimo: { ...mimo, name: cleanName, species } });
-
     try {
-      await api.updateMimo(userId, { name: cleanName, species });
-      await refreshAll(userId);
-    } catch (_) {}
-    setSaving(false);
-    navigation.replace('MainTabs');
+      const updated = await api.updateMimo(userId, { name: finalName, species });
+      setMimo((prev) => ({ ...prev, ...updated }));
+      navigation.navigate('OnboardingHabits');
+    } catch (e) {
+      Alert.alert('No se pudo guardar', e.message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
-      <View style={styles.topHeader}>
-        <Text style={[styles.brand, { color: theme.primaryDark }]}>mimo</Text>
-        <Text style={[styles.tag, { color: theme.textMuted }]}>BIENESTAR A TU RITMO</Text>
-      </View>
-
-      <View style={[styles.pillBadge, { backgroundColor: theme.cardMint }]}>
-        <Text style={[styles.pillText, { color: theme.primaryDark }]}>HOLA, SOY {name.trim().toUpperCase() || 'MIMO'}</Text>
-      </View>
-
-      <View style={styles.avatarWrap}>
-        <MimoAvatar species={species} mood="calm" styleKey={mimo.style_key || 'classic'} size={156} />
-        <View style={[styles.shadow, { backgroundColor: theme.border }]} />
-      </View>
-
-      <Text style={[styles.title, { color: theme.text }]}>Tu nuevo compañero{'\n'}de bienestar</Text>
-      <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-        MIMO crecerá contigo. No busques la{'\n'}perfección, busca sentirte mejor
-      </Text>
-
-      <View style={styles.section}>
-        <Text style={[styles.label, { color: theme.text }]}>Ponle un nombre a tu MIMO</Text>
-        <TextInput
-          style={[
-            styles.input,
-            { backgroundColor: theme.card, color: theme.text, borderColor: theme.border },
-          ]}
-          value={name}
-          onChangeText={setName}
-          placeholder="MIMO"
-          placeholderTextColor={theme.textMuted}
-          maxLength={16}
-        />
-      </View>
-
-      <View style={styles.section}>
-        <Text style={[styles.label, { color: theme.text }]}>Elige su especie</Text>
-        <View style={styles.speciesRow}>
-          <TouchableOpacity
-            onPress={() => setSpecies('original')}
-            style={[
-              styles.speciesBtn,
-              {
-                backgroundColor: species === 'original' ? theme.cardMint : theme.card,
-                borderColor: species === 'original' ? theme.primary : theme.border,
-              },
-            ]}
-          >
-            {species === 'original' ? (
-              <Ionicons name="checkmark" size={16} color={theme.primaryDark} />
-            ) : (
-              <View style={[styles.radioDot, { borderColor: theme.textMuted }]} />
-            )}
-            <Text style={[styles.speciesText, { color: theme.text }]}>Criatura original</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setSpecies('dog')}
-            style={[
-              styles.speciesBtn,
-              {
-                backgroundColor: species === 'dog' ? theme.cardMint : theme.card,
-                borderColor: species === 'dog' ? theme.primary : theme.border,
-              },
-            ]}
-          >
-            {species === 'dog' ? (
-              <Ionicons name="checkmark" size={16} color={theme.primaryDark} />
-            ) : (
-              <View style={[styles.radioDot, { borderColor: theme.textMuted }]} />
-            )}
-            <Text style={[styles.speciesText, { color: theme.text }]}>Perrito</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      <TouchableOpacity
-        style={[styles.ctaBtn, { backgroundColor: theme.accentMint, opacity: saving ? 0.7 : 1 }]}
-        onPress={handleStart}
-        disabled={saving}
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Text style={[styles.ctaText, { color: theme.text }]}>
-          {saving ? 'Preparando...' : 'Comenzar mi viaje'}
-        </Text>
-        <Ionicons name="arrow-forward" size={18} color={theme.text} />
-      </TouchableOpacity>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {/* Encabezado y progreso */}
+          <View style={styles.header}>
+            <Text style={[styles.brand, { color: theme.primary }]}>MIMO</Text>
+            <Text style={[styles.tag, { color: theme.textMuted }]}>TU COMPAÑERO DIARIO</Text>
+          </View>
+          <View style={styles.progress}>
+            <View style={[styles.bar, { backgroundColor: theme.primary }]} />
+            <View style={[styles.bar, { backgroundColor: theme.border }]} />
+          </View>
+
+          {/* Mascota elegida */}
+          <View style={styles.avatar}>
+            <PetAvatar petId={species} size={130} />
+          </View>
+          <Text style={[styles.title, { color: theme.text }]}>Hola, ¿nos cuidamos juntos?</Text>
+
+          {/* Elección */}
+          <Text style={[styles.label, { color: theme.textMuted }]}>Elige a tu compañero</Text>
+          <PetPicker value={species} onChange={setSpecies} />
+
+          {/* Nombre */}
+          <Text style={[styles.label, { color: theme.textMuted, marginTop: 24 }]}>
+            ¿Cómo se llama?
+          </Text>
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            maxLength={20}
+            placeholder="Mimo"
+            placeholderTextColor={theme.textMuted}
+            style={[
+              styles.input,
+              { backgroundColor: theme.card, color: theme.text, borderColor: theme.border },
+            ]}
+          />
+
+          {/* Continuar */}
+          <Pressable
+            onPress={handleContinue}
+            disabled={saving}
+            style={[styles.button, { backgroundColor: theme.primary, opacity: saving ? 0.7 : 1 }]}
+          >
+            {saving ? (
+              <ActivityIndicator color={theme.onPrimary || '#fff'} />
+            ) : (
+              <Text style={[styles.buttonText, { color: theme.onPrimary || '#fff' }]}>
+                Continuar  →
+              </Text>
+            )}
+          </Pressable>
+
+          <Text style={[styles.footer, { color: theme.textMuted }]}>
+            Podrás cambiar su apariencia más adelante
+          </Text>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 24, paddingVertical: 14, justifyContent: 'space-between' },
-  topHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  brand: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
-  tag: { fontSize: 10, fontWeight: '700', letterSpacing: 1.1 },
-  pillBadge: {
-    alignSelf: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 14,
-  },
-  pillText: { fontSize: 10, fontWeight: '800', letterSpacing: 1 },
-  avatarWrap: { alignItems: 'center', justifyContent: 'center' },
-  shadow: { width: 88, height: 12, borderRadius: 50, marginTop: 4, opacity: 0.4 },
-  title: { fontSize: 25, fontWeight: '800', textAlign: 'center', lineHeight: 31 },
-  subtitle: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
-  section: { gap: 8 },
-  label: { fontSize: 14, fontWeight: '700' },
-  input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15 },
-  speciesRow: { flexDirection: 'row', gap: 10 },
-  speciesBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    borderRadius: 20,
+  safe: { flex: 1 },
+  content: { padding: 24, paddingBottom: 40 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  brand: { fontSize: 24, fontWeight: '800' },
+  tag: { fontSize: 11, fontWeight: '600', letterSpacing: 0.5 },
+  progress: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  bar: { flex: 1, height: 4, borderRadius: 2 },
+  avatar: { alignItems: 'center', marginTop: 28 },
+  title: { textAlign: 'center', fontSize: 18, fontWeight: '700', marginTop: 16, marginBottom: 24 },
+  label: { fontSize: 13, fontWeight: '600', marginBottom: 10 },
+  input: {
     borderWidth: 1.5,
+    borderRadius: 24,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    fontSize: 15,
   },
-  radioDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 1.5 },
-  speciesText: { fontSize: 13, fontWeight: '700' },
-  ctaBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+  button: {
+    marginTop: 32,
+    borderRadius: 28,
     paddingVertical: 15,
-    borderRadius: 26,
+    alignItems: 'center',
   },
-  ctaText: { fontSize: 16, fontWeight: '800' },
+  buttonText: { fontSize: 16, fontWeight: '700' },
+  footer: { textAlign: 'center', fontSize: 12, marginTop: 16 },
 });

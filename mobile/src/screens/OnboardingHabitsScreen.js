@@ -1,116 +1,152 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Alert } from 'react-native';
+import {
+  View, Text, Pressable, ScrollView, Alert, ActivityIndicator, StyleSheet,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
-
-const PRESET_HABITS = [
-  { id: 'water', title: 'Beber agua', subtitle: 'Un vaso, una pausa para ti', icon: 'water-outline', badgeBg: '#E3F4EC' },
-  { id: 'move', title: 'Mover mi cuerpo', subtitle: '10 minutos a mi ritmo', icon: 'leaf-outline', badgeBg: '#FFE5D4' },
-  { id: 'sleep', title: 'Dormir mejor', subtitle: 'Desconectar para descansar', icon: 'moon-outline', badgeBg: '#E8E4F8' },
-  { id: 'pause', title: 'Hacer una pausa', subtitle: 'Respirar y volver a mí', icon: 'heart-outline', badgeBg: '#FBE4E6' },
-];
+import PetAvatar from '../components/PetAvatar';
+import { HABIT_PRESETS as HABIT_OPTIONS } from '../utils/habitPresets';
 
 export default function OnboardingHabitsScreen({ navigation }) {
-  const { theme, userId, setHabits, refreshAll } = useApp();
-  const [selected, setSelected] = useState(['water', 'move', 'sleep']);
+  const { theme, userId, mimo, setHabits, refreshAll } = useApp();
+  const [selected, setSelected] = useState(['agua']);
+  const [saving, setSaving] = useState(false);
 
-  function toggleHabit(id) {
-    if (selected.includes(id)) {
-      setSelected(selected.filter((item) => item !== id));
-    } else {
-      if (selected.length >= 3) {
-        Alert.alert('Máximo 3 hábitos', 'Empieza con hasta 3 hábitos para ir sin presión. Luego podrás agregar más.');
-        return;
-      }
-      setSelected([...selected, id]);
-    }
+  function toggle(key) {
+    setSelected((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
   }
 
-  async function handleFinish() {
+  async function handleStart() {
     if (selected.length === 0) {
-      Alert.alert('Elige al menos 1', 'Selecciona un hábito pequeño para empezar juntos.');
+      Alert.alert('Elige al menos un hábito', 'Podrás cambiarlos o agregar más después.');
       return;
     }
-    const chosen = PRESET_HABITS.filter((h) => selected.includes(h.id)).map(({ title, subtitle, icon }) => ({
-      title,
-      subtitle,
-      icon,
-    }));
-
+    setSaving(true);
     try {
-      await api.createHabits(userId, chosen);
+      const chosen = HABIT_OPTIONS
+        .filter((h) => selected.includes(h.key))
+       .map(({ key, ...habit }) => habit);
+
+      const list = await api.addHabits(userId, chosen);
+      setHabits(list);
       await refreshAll(userId);
-    } catch (_) {
-      setHabits(chosen.map((h, i) => ({ ...h, id: i + 1, status: 'pending' })));
+
+      navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
+    } catch (e) {
+      Alert.alert('No se pudo guardar', e.message);
+    } finally {
+      setSaving(false);
     }
-    navigation.replace('MainTabs');
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
-      <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backRow}>
-        <Ionicons name="chevron-back" size={20} color={theme.primaryDark} />
-        <Text style={[styles.stepTag, { color: theme.primaryDark }]}>TU PRIMER PASO</Text>
-      </TouchableOpacity>
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
+      <ScrollView contentContainerStyle={styles.content}>
+        {/* Progreso (paso 2 de 2) */}
+        <View style={styles.progress}>
+          <View style={[styles.bar, { backgroundColor: theme.primary }]} />
+          <View style={[styles.bar, { backgroundColor: theme.primary }]} />
+        </View>
 
-      <Text style={[styles.title, { color: theme.text }]}>Cuidarte empieza{'\n'}por algo pequeño</Text>
-      <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-        Elige hasta 3 hábitos para comenzar. Siempre puedes cambiarlos después.
-      </Text>
+        <View style={styles.avatar}>
+          <PetAvatar petId={mimo.species} size={100} />
+        </View>
 
-      <View style={styles.list}>
-        {PRESET_HABITS.map((item) => {
-          const active = selected.includes(item.id);
-          return (
-            <TouchableOpacity
-              key={item.id}
-              onPress={() => toggleHabit(item.id)}
-              style={[
-                styles.card,
-                { backgroundColor: theme.card, borderColor: active ? theme.primary : theme.border },
-              ]}
-            >
-              <View style={[styles.iconBox, { backgroundColor: item.badgeBg }]}>
-                <Ionicons name={item.icon} size={22} color={theme.primaryDark} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.cardTitle, { color: theme.text }]}>{item.title}</Text>
-                <Text style={[styles.cardSub, { color: theme.textMuted }]}>{item.subtitle}</Text>
-              </View>
-              <Ionicons
-                name={active ? 'checkmark-circle' : 'ellipse-outline'}
-                size={24}
-                color={active ? theme.primary : theme.border}
-              />
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+        <Text style={[styles.title, { color: theme.text }]}>¡Bienvenido!</Text>
+        <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+          Selecciona los hábitos que quieras mejorar
+        </Text>
 
-      <Text style={[styles.counter, { color: theme.textMuted }]}>
-        {selected.length} hábitos elegidos · sin presión, sin prisa
-      </Text>
+        {/* Tarjetas de hábitos */}
+        <View style={styles.grid}>
+          {HABIT_OPTIONS.map((h) => {
+            const on = selected.includes(h.key);
+            return (
+              <Pressable
+                key={h.key}
+                onPress={() => toggle(h.key)}
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: on ? theme.selectedBg || theme.card : theme.card,
+                    borderColor: on ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.check,
+                    {
+                      backgroundColor: on ? theme.success || theme.primary : 'transparent',
+                      borderColor: on ? theme.success || theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  {on && <Ionicons name="checkmark" size={14} color="#fff" />}
+                </View>
+                <Ionicons name={h.icon} size={30} color={theme.primary} />
+                <Text style={[styles.cardTitle, { color: theme.text }]}>{h.title}</Text>
+                <Text style={[styles.cardSub, { color: theme.textMuted }]}>{h.subtitle}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
 
-      <TouchableOpacity style={[styles.ctaBtn, { backgroundColor: theme.accentMint }]} onPress={handleFinish}>
-        <Text style={[styles.ctaText, { color: theme.text }]}>Listo, vamos juntos  →</Text>
-      </TouchableOpacity>
+        <Pressable
+          onPress={handleStart}
+          disabled={saving}
+          style={[styles.button, { backgroundColor: theme.primary, opacity: saving ? 0.7 : 1 }]}
+        >
+          {saving ? (
+            <ActivityIndicator color={theme.onPrimary || '#fff'} />
+          ) : (
+            <Text style={[styles.buttonText, { color: theme.onPrimary || '#fff' }]}>Empezar</Text>
+          )}
+        </Pressable>
+
+        <Text style={[styles.footer, { color: theme.textMuted }]}>
+          Podrás personalizar tus hábitos más adelante...
+        </Text>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 24, justifyContent: 'space-between' },
-  backRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stepTag: { fontSize: 12, fontWeight: '800', letterSpacing: 0.6 },
-  title: { fontSize: 28, fontWeight: '800', lineHeight: 34 },
-  subtitle: { fontSize: 14, lineHeight: 20 },
-  list: { gap: 12 },
-  card: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 20, borderWidth: 1.5, gap: 12 },
-  iconBox: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  cardTitle: { fontSize: 16, fontWeight: '700' },
-  cardSub: { fontSize: 13 },
-  counter: { textAlign: 'center', fontSize: 13 },
-  ctaBtn: { borderRadius: 26, paddingVertical: 16, alignItems: 'center' },
-  ctaText: { fontSize: 16, fontWeight: '700' },
+  safe: { flex: 1 },
+  content: { padding: 24, paddingBottom: 40 },
+  progress: { flexDirection: 'row', gap: 8 },
+  bar: { flex: 1, height: 4, borderRadius: 2 },
+  avatar: { alignItems: 'center', marginTop: 24 },
+  title: { textAlign: 'center', fontSize: 22, fontWeight: '800', marginTop: 14 },
+  subtitle: { textAlign: 'center', fontSize: 14, marginTop: 6, marginBottom: 24 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 14 },
+  card: {
+    width: '48%',
+    alignItems: 'center',
+    paddingVertical: 20,
+    paddingHorizontal: 8,
+    borderRadius: 18,
+    borderWidth: 1.5,
+  },
+  check: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: { marginTop: 10, fontSize: 14, fontWeight: '700' },
+  cardSub: { marginTop: 2, fontSize: 12 },
+  button: { marginTop: 32, borderRadius: 28, paddingVertical: 15, alignItems: 'center' },
+  buttonText: { fontSize: 16, fontWeight: '700' },
+  footer: { textAlign: 'center', fontSize: 12, marginTop: 16 },
 });

@@ -15,6 +15,7 @@ import SettingsScreen from '../screens/SettingsScreen';
 import CheckInModal from '../screens/CheckInModal';
 import BreathingScreen from '../screens/BreathingScreen';
 import StoreScreen from '../screens/StoreScreen';
+import HabitDetailScreen from '../screens/HabitDetailScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -61,6 +62,7 @@ export default function AppNavigator() {
         <Stack.Screen name="OnboardingMimo" component={OnboardingMimoScreen} />
         <Stack.Screen name="OnboardingHabits" component={OnboardingHabitsScreen} />
         <Stack.Screen name="MainTabs" component={MainTabs} />
+        <Stack.Screen name="HabitDetail" component={HabitDetailScreen} />
         <Stack.Screen name="CheckIn" component={CheckInModal} options={{ presentation: 'modal' }} />
         <Stack.Screen name="Breathing" component={BreathingScreen} options={{ presentation: 'modal' }} />
         <Stack.Screen name="Store" component={StoreScreen} options={{ presentation: 'modal' }} />

@@ -1,20 +1,13 @@
 import React, { useCallback, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  SafeAreaView,
-  ScrollView,
-  Animated,
-} from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Animated } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import MimoAvatar from '../components/MimoAvatar';
+import PetAvatar from '../components/PetAvatar';
 import { getTouchReaction } from '../utils/mimoPhrases';
 
-const PARTICLE_CHOICES = ['🩷', '✨', '🌸'];
+const XP_PER_LEVEL = 200;
 
 export default function HomeScreen({ navigation }) {
   const { theme, userId, mimo, mimoQuote, habits, offlineBanner, refreshAll } = useApp();
@@ -23,6 +16,7 @@ export default function HomeScreen({ navigation }) {
   const [particles, setParticles] = useState([]);
 
   const floatAnim = useRef(new Animated.Value(0)).current;
+  const name = mimo.name || 'MIMO';
 
   useFocusEffect(
     useCallback(() => {
@@ -30,63 +24,50 @@ export default function HomeScreen({ navigation }) {
     }, [userId])
   );
 
-  function spawnParticles() {
+  function spawnParticles(emojis) {
     const idBase = Date.now();
-    const batch = [
-      {
-        id: `${idBase}-1`,
-        emoji: PARTICLE_CHOICES[Math.floor(Math.random() * PARTICLE_CHOICES.length)],
-        left: 24,
-        top: 18,
-      },
-      {
-        id: `${idBase}-2`,
-        emoji: PARTICLE_CHOICES[Math.floor(Math.random() * PARTICLE_CHOICES.length)],
-        left: 112,
-        top: 12,
-      },
-      {
-        id: `${idBase}-3`,
-        emoji: PARTICLE_CHOICES[Math.floor(Math.random() * PARTICLE_CHOICES.length)],
-        left: 68,
-        top: -4,
-      },
-    ];
-    setParticles(batch);
-
+    const pick = () => emojis[Math.floor(Math.random() * emojis.length)];
+    setParticles([
+      { id: `${idBase}-1`, emoji: pick(), left: 10, top: 30 },
+      { id: `${idBase}-2`, emoji: pick(), left: 140, top: 24 },
+      { id: `${idBase}-3`, emoji: pick(), left: 78, top: 0 },
+    ]);
     floatAnim.setValue(0);
-    Animated.timing(floatAnim, {
-      toValue: 1,
-      duration: 1000,
-      useNativeDriver: true,
-    }).start(() => {
-      setParticles([]);
-    });
+    Animated.timing(floatAnim, { toValue: 1, duration: 1000, useNativeDriver: true }).start(() =>
+      setParticles([])
+    );
   }
 
-  function handlePetMimo() {
-    const reaction = getTouchReaction(mimo.name || 'MIMO');
+  function react(kind) {
+    let text;
+    let emojis = ['🩷', '✨', '🌸'];
+    if (kind === 'pet') {
+      text = getTouchReaction(name).text;
+    } else if (kind === 'play') {
+      text = `¡${name} quiere jugar contigo!`;
+      emojis = ['⚽', '✨', '🎾'];
+    } else {
+      text = `¡Ñam! ${name} disfrutó la comida`;
+      emojis = ['🍎', '🥕', '✨'];
+    }
     setIsPetting(true);
-    setPetMessage(reaction.text);
-    spawnParticles();
-
-    setTimeout(() => {
-      setIsPetting(false);
-    }, 1500);
+    setPetMessage(text);
+    spawnParticles(emojis);
+    setTimeout(() => setIsPetting(false), 1500);
   }
 
   const completedToday = habits.filter((h) => h.status === 'completed').length;
-  const xpProgress = Math.min(100, ((mimo.xp || 0) % 100));
+  const habitsPct = habits.length ? (completedToday / habits.length) * 100 : 0;
+  const xpPct = Math.min(100, ((mimo.xp || 0) / XP_PER_LEVEL) * 100);
 
-  const particleTranslateY = floatAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -34],
-  });
+  const particleTranslateY = floatAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -34] });
+  const particleOpacity = floatAnim.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 0.85, 0] });
 
-  const particleOpacity = floatAnim.interpolate({
-    inputRange: [0, 0.7, 1],
-    outputRange: [1, 0.85, 0],
-  });
+  const actions = [
+    { key: 'play', label: 'Jugar', icon: 'football-outline' },
+    { key: 'feed', label: 'Alimentar', icon: 'restaurant-outline' },
+    { key: 'pet', label: 'Acariciar', icon: 'heart-outline' },
+  ];
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
@@ -97,12 +78,12 @@ export default function HomeScreen({ navigation }) {
           </View>
         )}
 
+        {/* Encabezado */}
         <View style={styles.topBar}>
           <View>
-            <Text style={[styles.greeting, { color: theme.textMuted }]}>Hola, bienvenida</Text>
-            <Text style={[styles.mimoName, { color: theme.text }]}>{mimo.name || 'MIMO'}</Text>
+            <Text style={[styles.greeting, { color: theme.textMuted }]}>¡Hola!</Text>
+            <Text style={[styles.mimoName, { color: theme.text }]}>{name}</Text>
           </View>
-
           <TouchableOpacity
             style={[styles.coinsPill, { backgroundColor: theme.card, borderColor: theme.border }]}
             onPress={() => navigation.navigate('Store')}
@@ -112,12 +93,9 @@ export default function HomeScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
+        {/* Mascota */}
         <View style={styles.stage}>
-          <Text style={[styles.tapHint, { color: theme.textMuted }]}>
-            Toca a {mimo.name || 'MIMO'} para darle un apapacho
-          </Text>
-
-          <TouchableOpacity activeOpacity={0.92} onPress={handlePetMimo} style={styles.avatarTouchable}>
+          <TouchableOpacity activeOpacity={0.92} onPress={() => react('pet')} style={styles.avatarTouchable}>
             {particles.map((p) => (
               <Animated.Text
                 key={p.id}
@@ -134,72 +112,79 @@ export default function HomeScreen({ navigation }) {
                 {p.emoji}
               </Animated.Text>
             ))}
-
-            <MimoAvatar
-              species={mimo.species}
+            <PetAvatar
+              petId={mimo.species}
               mood={mimo.mood_state}
               accessory={mimo.equipped_accessory}
               styleKey={mimo.style_key || 'classic'}
               isPetting={isPetting}
-              size={160}
+              size={170}
             />
-
-            <View style={[styles.groundShadow, { backgroundColor: theme.border }]} />
           </TouchableOpacity>
 
           {!!petMessage && (
             <Text style={[styles.petBubble, { color: theme.primaryDark }]}>{petMessage}</Text>
           )}
-
           <Text style={[styles.quoteText, { color: theme.text }]}>“{mimoQuote}”</Text>
         </View>
 
-        <View style={[styles.levelBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <View style={styles.levelHeader}>
-            <Text style={[styles.levelBadge, { color: theme.primaryDark }]}>Nivel {mimo.level || 1}</Text>
-            <Text style={[styles.xpLabel, { color: theme.textMuted }]}>{mimo.xp || 0} EXP</Text>
-          </View>
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${Math.max(8, xpProgress)}%`, backgroundColor: theme.primary },
-              ]}
-            />
-          </View>
-        </View>
-
+        {/* Jugar / Alimentar / Acariciar */}
         <View style={styles.actionsRow}>
-          <TouchableOpacity
-            style={[styles.actionCard, { backgroundColor: theme.cardMint }]}
-            onPress={() => navigation.navigate('CheckIn')}
-          >
-            <Ionicons name="heart-outline" size={22} color={theme.primaryDark} />
-            <Text style={[styles.actionTitle, { color: theme.text }]}>¿Cómo te sientes hoy?</Text>
-            <Text style={[styles.actionSub, { color: theme.textMuted }]}>Registra tu ánimo</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.actionCard, { backgroundColor: theme.cardPeach }]}
-            onPress={() => navigation.navigate('Habits')}
-          >
-            <Ionicons name="checkmark-done-outline" size={22} color="#B5652E" />
-            <Text style={[styles.actionTitle, { color: theme.text }]}>
-              {completedToday}/{habits.length} hábitos
-            </Text>
-            <Text style={[styles.actionSub, { color: theme.textMuted }]}>A tu propio ritmo</Text>
-          </TouchableOpacity>
+          {actions.map((a) => (
+            <TouchableOpacity
+              key={a.key}
+              onPress={() => react(a.key)}
+              style={[styles.actionPill, { backgroundColor: theme.card, borderColor: theme.primary }]}
+            >
+              <Ionicons name={a.icon} size={16} color={theme.primary} />
+              <Text style={[styles.actionLabel, { color: theme.primary }]}>{a.label}</Text>
+            </TouchableOpacity>
+          ))}
         </View>
 
+        {/* Nivel */}
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.cardTitle, { color: theme.primaryDark }]}>Nivel {mimo.level || 1}</Text>
+            <Text style={[styles.cardSub, { color: theme.textMuted }]}>
+              {mimo.xp || 0}/{XP_PER_LEVEL} EXP
+            </Text>
+          </View>
+          <View style={[styles.track, { backgroundColor: theme.border }]}>
+            <View style={[styles.fill, { width: `${Math.max(6, xpPct)}%`, backgroundColor: theme.primary }]} />
+          </View>
+        </View>
+
+        {/* Espacio de Mimo */}
         <TouchableOpacity
-          style={[styles.storeBar, { backgroundColor: theme.card, borderColor: theme.border }]}
           onPress={() => navigation.navigate('Store')}
+          style={[styles.wideButton, { backgroundColor: theme.card, borderColor: theme.primary }]}
         >
-          <Ionicons name="shirt-outline" size={20} color={theme.primaryDark} />
-          <Text style={[styles.storeText, { color: theme.text }]}>
-            Vestir y dar estilo a {mimo.name || 'MIMO'}
+          <Text style={[styles.wideButtonText, { color: theme.primary }]}>Espacio de {name}</Text>
+        </TouchableOpacity>
+
+        {/* Check-in */}
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>¿Cómo estás hoy?</Text>
+        <TouchableOpacity
+          onPress={() => navigation.navigate('CheckIn')}
+          style={[styles.wideButton, { backgroundColor: theme.card, borderColor: theme.primary }]}
+        >
+          <Text style={[styles.wideButtonText, { color: theme.primary }]}>Hacer Check-In</Text>
+        </TouchableOpacity>
+
+        {/* Estadísticas de hoy */}
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Tus estadísticas de hoy</Text>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate('Hábitos')}
+          style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}
+        >
+          <View style={[styles.track, { backgroundColor: theme.border }]}>
+            <View style={[styles.fill, { width: `${habitsPct}%`, backgroundColor: theme.primary }]} />
+          </View>
+          <Text style={[styles.cardSub, { color: theme.textMuted, textAlign: 'center', marginTop: 8 }]}>
+            {completedToday} de {habits.length} completados
           </Text>
-          <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
@@ -208,68 +193,38 @@ export default function HomeScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scroll: { padding: 22, gap: 16 },
+  scroll: { padding: 22, gap: 14, paddingBottom: 40 },
   offlineBanner: { padding: 10, borderRadius: 14 },
   offlineText: { fontSize: 12, fontWeight: '700', color: '#7A4924', textAlign: 'center' },
   topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   greeting: { fontSize: 13 },
   mimoName: { fontSize: 24, fontWeight: '800' },
   coinsPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1,
   },
   coinsText: { fontSize: 15, fontWeight: '800' },
-  stage: { alignItems: 'center', paddingVertical: 8, gap: 8 },
-  tapHint: { fontSize: 12, fontWeight: '600' },
-  avatarTouchable: { alignItems: 'center', justifyContent: 'center', marginVertical: 4, width: 160 },
-  particle: {
-    position: 'absolute',
-    fontSize: 20,
-    zIndex: 10,
-  },
-  groundShadow: {
-    width: 96,
-    height: 14,
-    borderRadius: 50,
-    marginTop: 6,
-    opacity: 0.45,
-  },
-  petBubble: { fontSize: 13, fontWeight: '700', textAlign: 'center', marginTop: 2 },
+  stage: { alignItems: 'center', gap: 8, paddingVertical: 4 },
+  avatarTouchable: { alignItems: 'center', justifyContent: 'center', width: 170 },
+  particle: { position: 'absolute', fontSize: 20, zIndex: 10 },
+  petBubble: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
   quoteText: {
-    fontSize: 15,
-    fontWeight: '600',
-    fontStyle: 'italic',
-    textAlign: 'center',
-    lineHeight: 22,
-    paddingHorizontal: 10,
+    fontSize: 14, fontWeight: '600', fontStyle: 'italic',
+    textAlign: 'center', lineHeight: 21, paddingHorizontal: 10,
   },
-  levelBox: { borderRadius: 20, borderWidth: 1, padding: 14, gap: 8 },
-  levelHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  levelBadge: { fontSize: 14, fontWeight: '800' },
-  xpLabel: { fontSize: 12, fontWeight: '700' },
-  progressTrack: {
-    height: 10,
-    borderRadius: 10,
-    backgroundColor: 'rgba(0,0,0,0.08)',
-    overflow: 'hidden',
+  actionsRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  actionPill: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 6, paddingVertical: 10, borderRadius: 16, borderWidth: 1.5,
   },
-  progressFill: { height: '100%', borderRadius: 10 },
-  actionsRow: { flexDirection: 'row', gap: 12 },
-  actionCard: { flex: 1, borderRadius: 20, padding: 14, gap: 4 },
-  actionTitle: { fontSize: 15, fontWeight: '800', marginTop: 4 },
-  actionSub: { fontSize: 12 },
-  storeBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 14,
-    borderRadius: 18,
-    borderWidth: 1,
-  },
-  storeText: { flex: 1, fontSize: 14, fontWeight: '700' },
+  actionLabel: { fontSize: 13, fontWeight: '700' },
+  card: { borderRadius: 18, borderWidth: 1.5, padding: 14, gap: 8 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cardTitle: { fontSize: 14, fontWeight: '800' },
+  cardSub: { fontSize: 12, fontWeight: '600' },
+  track: { height: 10, borderRadius: 10, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 10 },
+  wideButton: { borderRadius: 16, borderWidth: 1.5, paddingVertical: 13, alignItems: 'center' },
+  wideButtonText: { fontSize: 14, fontWeight: '700' },
+  sectionTitle: { fontSize: 15, fontWeight: '700', textAlign: 'center', marginTop: 6 },
 });
