@@ -15,7 +15,9 @@ import SettingsScreen from '../screens/SettingsScreen';
 import CheckInModal from '../screens/CheckInModal';
 import BreathingScreen from '../screens/BreathingScreen';
 import StoreScreen from '../screens/StoreScreen';
+import ClosetScreen from '../screens/ClosetScreen';
 import HabitDetailScreen from '../screens/HabitDetailScreen';
+import SummaryScreen from '../screens/SummaryScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -66,6 +68,8 @@ export default function AppNavigator() {
         <Stack.Screen name="CheckIn" component={CheckInModal} options={{ presentation: 'modal' }} />
         <Stack.Screen name="Breathing" component={BreathingScreen} options={{ presentation: 'modal' }} />
         <Stack.Screen name="Store" component={StoreScreen} options={{ presentation: 'modal' }} />
+        <Stack.Screen name="Closet" component={ClosetScreen} options={{ presentation: 'modal' }} />
+        <Stack.Screen name="Summary" component={SummaryScreen} options={{ presentation: 'modal' }} /> 
       </Stack.Navigator>
     </NavigationContainer>
   );

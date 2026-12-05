@@ -1,6 +1,12 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  View, Text, Pressable, ScrollView, Alert, ActivityIndicator, StyleSheet,
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  Alert,
+  ActivityIndicator,
+  StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,10 +15,32 @@ import { api } from '../services/api';
 import PetAvatar from '../components/PetAvatar';
 import { HABIT_PRESETS as HABIT_OPTIONS } from '../utils/habitPresets';
 
+const SUPPORT_PHRASES = [
+  'Hoy no se trata de hacerlo perfecto, sino de ir a tu ritmo.',
+  'Un pequeño paso cuenta. Aquí estoy para acompañarte sin juicios.',
+  'Elige lo que se sienta amable contigo hoy; siempre podrás ajustar después.',
+  'Cuidarte también es descansar y avanzar poquito a poquito.',
+];
+
 export default function OnboardingHabitsScreen({ navigation }) {
   const { theme, userId, mimo, setHabits, refreshAll } = useApp();
   const [selected, setSelected] = useState(['agua']);
+  const [phraseIndex, setPhraseIndex] = useState(0);
   const [saving, setSaving] = useState(false);
+
+  const activePhrase = useMemo(() => {
+    if (selected.length === 0) {
+      return 'Si hoy prefieres empezar despacio, está bien. Elige cuando te sientas listo.';
+    }
+    if (selected.length >= 4) {
+      return '¡Qué entusiasmo! Recuerda que puedes empezar con calma y sumar a tu tiempo.';
+    }
+    return SUPPORT_PHRASES[phraseIndex % SUPPORT_PHRASES.length];
+  }, [selected.length, phraseIndex]);
+
+  function cyclePhrase() {
+    setPhraseIndex((prev) => (prev + 1) % SUPPORT_PHRASES.length);
+  }
 
   function toggle(key) {
     setSelected((prev) =>
@@ -21,27 +49,47 @@ export default function OnboardingHabitsScreen({ navigation }) {
   }
 
   async function handleStart() {
+    if (saving) return;
     if (selected.length === 0) {
-      Alert.alert('Elige al menos un hábito', 'Podrás cambiarlos o agregar más después.');
+      Alert.alert(
+        'Elige al menos un hábito',
+        'Podrás cambiarlos o agregar más después.'
+      );
       return;
     }
+
+    const effectiveUserId = userId || api.getCurrentUserId?.();
+    if (!effectiveUserId) {
+      Alert.alert(
+        'Sesión no encontrada',
+        'Vuelve a iniciar sesión o entra como invitado.'
+      );
+      return;
+    }
+
     setSaving(true);
     try {
-      const chosen = HABIT_OPTIONS
-        .filter((h) => selected.includes(h.key))
-       .map(({ key, ...habit }) => habit);
+      const chosen = HABIT_OPTIONS.filter((h) => selected.includes(h.key)).map(
+        ({ key, ...habit }) => habit
+      );
 
-      const list = await api.addHabits(userId, chosen);
-      setHabits(list);
-      await refreshAll(userId);
+      const list = await api.addHabits(effectiveUserId, chosen);
+      if (typeof setHabits === 'function') {
+        setHabits(list);
+      }
+      if (typeof refreshAll === 'function') {
+        await refreshAll(effectiveUserId);
+      }
 
       navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
     } catch (e) {
-      Alert.alert('No se pudo guardar', e.message);
+      Alert.alert('No se pudo guardar', e?.message || 'Error desconocido');
     } finally {
       setSaving(false);
     }
   }
+
+  const petName = mimo?.name || 'Tu compañero';
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
@@ -53,7 +101,27 @@ export default function OnboardingHabitsScreen({ navigation }) {
         </View>
 
         <View style={styles.avatar}>
-          <PetAvatar petId={mimo.species} size={100} />
+          <Pressable onPress={cyclePhrase} style={styles.avatarTap}>
+            <PetAvatar petId={mimo?.species || 'mimo'} size={100} />
+          </Pressable>
+
+          <Pressable
+            onPress={cyclePhrase}
+            style={[
+              styles.quoteBubble,
+              {
+                backgroundColor: theme.card,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <Text style={[styles.quoteAuthor, { color: theme.primaryDark || theme.primary }]}>
+              {petName} dice:
+            </Text>
+            <Text style={[styles.quoteText, { color: theme.text }]}>
+              “{activePhrase}”
+            </Text>
+          </Pressable>
         </View>
 
         <Text style={[styles.title, { color: theme.text }]}>¡Bienvenido!</Text>
@@ -72,7 +140,9 @@ export default function OnboardingHabitsScreen({ navigation }) {
                 style={[
                   styles.card,
                   {
-                    backgroundColor: on ? theme.selectedBg || theme.card : theme.card,
+                    backgroundColor: on
+                      ? theme.selectedBg || theme.card
+                      : theme.card,
                     borderColor: on ? theme.primary : theme.border,
                   },
                 ]}
@@ -81,16 +151,24 @@ export default function OnboardingHabitsScreen({ navigation }) {
                   style={[
                     styles.check,
                     {
-                      backgroundColor: on ? theme.success || theme.primary : 'transparent',
-                      borderColor: on ? theme.success || theme.primary : theme.border,
+                      backgroundColor: on
+                        ? theme.success || theme.primary
+                        : 'transparent',
+                      borderColor: on
+                        ? theme.success || theme.primary
+                        : theme.border,
                     },
                   ]}
                 >
                   {on && <Ionicons name="checkmark" size={14} color="#fff" />}
                 </View>
                 <Ionicons name={h.icon} size={30} color={theme.primary} />
-                <Text style={[styles.cardTitle, { color: theme.text }]}>{h.title}</Text>
-                <Text style={[styles.cardSub, { color: theme.textMuted }]}>{h.subtitle}</Text>
+                <Text style={[styles.cardTitle, { color: theme.text }]}>
+                  {h.title}
+                </Text>
+                <Text style={[styles.cardSub, { color: theme.textMuted }]}>
+                  {h.subtitle}
+                </Text>
               </Pressable>
             );
           })}
@@ -99,12 +177,19 @@ export default function OnboardingHabitsScreen({ navigation }) {
         <Pressable
           onPress={handleStart}
           disabled={saving}
-          style={[styles.button, { backgroundColor: theme.primary, opacity: saving ? 0.7 : 1 }]}
+          style={[
+            styles.button,
+            { backgroundColor: theme.primary, opacity: saving ? 0.7 : 1 },
+          ]}
         >
           {saving ? (
             <ActivityIndicator color={theme.onPrimary || '#fff'} />
           ) : (
-            <Text style={[styles.buttonText, { color: theme.onPrimary || '#fff' }]}>Empezar</Text>
+            <Text
+              style={[styles.buttonText, { color: theme.onPrimary || '#fff' }]}
+            >
+              Empezar
+            </Text>
           )}
         </Pressable>
 
@@ -121,10 +206,44 @@ const styles = StyleSheet.create({
   content: { padding: 24, paddingBottom: 40 },
   progress: { flexDirection: 'row', gap: 8 },
   bar: { flex: 1, height: 4, borderRadius: 2 },
-  avatar: { alignItems: 'center', marginTop: 24 },
-  title: { textAlign: 'center', fontSize: 22, fontWeight: '800', marginTop: 14 },
-  subtitle: { textAlign: 'center', fontSize: 14, marginTop: 6, marginBottom: 24 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 14 },
+  avatar: { alignItems: 'center', marginTop: 22 },
+  avatarTap: { borderRadius: 60 },
+  quoteBubble: {
+    marginTop: 12,
+    width: '100%',
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  quoteAuthor: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 3,
+  },
+  quoteText: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    fontStyle: 'italic',
+  },
+  title: {
+    textAlign: 'center',
+    fontSize: 22,
+    fontWeight: '800',
+    marginTop: 16,
+  },
+  subtitle: {
+    textAlign: 'center',
+    fontSize: 14,
+    marginTop: 6,
+    marginBottom: 24,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 14,
+  },
   card: {
     width: '48%',
     alignItems: 'center',
@@ -146,7 +265,12 @@ const styles = StyleSheet.create({
   },
   cardTitle: { marginTop: 10, fontSize: 14, fontWeight: '700' },
   cardSub: { marginTop: 2, fontSize: 12 },
-  button: { marginTop: 32, borderRadius: 28, paddingVertical: 15, alignItems: 'center' },
+  button: {
+    marginTop: 32,
+    borderRadius: 28,
+    paddingVertical: 15,
+    alignItems: 'center',
+  },
   buttonText: { fontSize: 16, fontWeight: '700' },
   footer: { textAlign: 'center', fontSize: 12, marginTop: 16 },
 });

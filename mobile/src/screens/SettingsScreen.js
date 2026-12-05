@@ -1,188 +1,358 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  View,
-  Text,
-  Switch,
-  TouchableOpacity,
-  StyleSheet,
-  SafeAreaView,
-  ScrollView,
-  TextInput,
-  Alert,
+  View, Text, Switch, TouchableOpacity, StyleSheet, ScrollView, Alert, Linking, Share,
+  Modal, TextInput, ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { updateDoc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
+import { db } from '../services/firebase';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
-import MimoAvatar from '../components/MimoAvatar';
+
+const AVATAR_OPTIONS = ['🌱', '🌸', '🌙', '☀️', '🐾', '✨', '🍵', '💜'];
 
 export default function SettingsScreen({ navigation }) {
   const {
-    theme,
-    userId,
-    mimo,
-    setMimo,
-    darkMode,
-    setDarkMode,
-    remindersEnabled,
-    setRemindersEnabled,
-    soundEnabled,
-    setSoundEnabled,
+    theme, userId, darkMode, setDarkMode,
+    remindersEnabled, setRemindersEnabled, resetSessionState,
   } = useApp();
+  const [profile, setProfile] = useState({ name: '', email: '', isGuest: false, avatar: '' });
+  const [dailySummary, setDailySummary] = useState(true);
+  const [busy, setBusy] = useState(false);
 
-  const [editingName, setEditingName] = useState(false);
-  const [nameDraft, setNameDraft] = useState(mimo.name || 'MIMO');
+  // Estado para modal de editar perfil
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editAvatar, setEditAvatar] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
 
-  async function saveMimoName() {
-    const clean = nameDraft.trim() || 'MIMO';
-    setMimo((prev) => ({ ...prev, name: clean }));
-    setEditingName(false);
-    try {
-      const updated = await api.updateMimo(userId, { name: clean });
-      setMimo(updated);
-    } catch (_) {}
+  const onPrimary = theme.onPrimary || '#fff';
+
+  const loadUserProfile = useCallback(() => {
+    const uid = userId || api.getCurrentUserId?.();
+    if (!uid) return;
+    api.getProfile(uid)
+      .then((p) => {
+        setProfile((prev) => ({ ...prev, ...p }));
+      })
+      .catch(() => {});
+  }, [userId]);
+
+  useFocusEffect(loadUserProfile);
+
+  const displayName = profile.isGuest ? 'Invitado' : profile.name || 'Mi cuenta';
+  const initial = (displayName[0] || 'M').toUpperCase();
+  const avatarSymbol = profile.avatar || initial;
+
+  function openEditModal() {
+    setEditName(profile.name || '');
+    setEditAvatar(profile.avatar || '');
+    setEditModalVisible(true);
   }
 
-  async function handleExportArco() {
+  async function handleSaveProfile() {
+    const uid = userId || api.getCurrentUserId?.();
+    if (!uid) return;
+    setSavingProfile(true);
     try {
-      const bundle = await api.exportData(userId);
-      Alert.alert(
-        'Exportación ARCO lista',
-        `Usuario: ${bundle.user?.id ?? userId}\nHábitos registrados: ${bundle.habits?.length ?? 0}\nCheck-ins: ${bundle.checkins?.length ?? 0}`
-      );
-    } catch (_) {
-      Alert.alert(
-        'Exportación local',
-        `Tus datos actuales de ${mimo.name} (Nivel ${mimo.level}, ${mimo.coins} monedas) están listos para respaldo.`
-      );
+      const cleanName = editName.trim();
+      await updateDoc(doc(db, 'users', uid), {
+        name: cleanName,
+        avatar: editAvatar || '',
+      });
+      setProfile((prev) => ({
+        ...prev,
+        name: cleanName,
+        avatar: editAvatar || '',
+      }));
+      setEditModalVisible(false);
+    } catch (e) {
+      Alert.alert('No se pudo guardar', e?.message || 'Intenta de nuevo.');
+    } finally {
+      setSavingProfile(false);
     }
   }
 
-  function handleDeleteArco() {
+  async function goToAuth() {
+    await resetSessionState(null);
+    (navigation.getParent() || navigation).reset({ index: 0, routes: [{ name: 'Auth' }] });
+  }
+
+  async function handleLogout() {
+    try { await api.logout(); } catch (_) {}
+    await goToAuth();
+  }
+
+  async function handleExport() {
+    const uid = userId || api.getCurrentUserId?.();
+    try {
+      const bundle = await api.exportData(uid);
+      await Share.share({ title: 'Mis datos de MIMO', message: JSON.stringify(bundle, null, 2) });
+    } catch (e) {
+      Alert.alert('No se pudo exportar', e.message);
+    }
+  }
+
+  function handleDelete() {
+    const uid = userId || api.getCurrentUserId?.();
     Alert.alert(
-      'Eliminar cuenta y datos (ARCO)',
-      'Esta acción eliminará permanentemente tu cuenta, hábitos y check-ins. ¿Deseas continuar?',
+      'Borrar mi cuenta',
+      'Se eliminarán de forma permanente tu cuenta, tus hábitos y tus check-ins. ¿Quieres continuar?',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
-          text: 'Eliminar todo',
+          text: 'Borrar todo',
           style: 'destructive',
           onPress: async () => {
+            setBusy(true);
             try {
-              await api.deleteAccount(userId);
-            } catch (_) {}
-            navigation.reset({ index: 0, routes: [{ name: 'Auth' }] });
+              await api.deleteAccount(uid);
+              await goToAuth();
+            } catch (e) {
+              Alert.alert('No se pudo borrar', e.message);
+            } finally {
+              setBusy(false);
+            }
           },
         },
       ]
     );
   }
 
+  function showPrivacy() {
+    Alert.alert(
+      'Privacidad y derechos',
+      'Tienes derecho a Acceder, Rectificar, Cancelar y Oponerte al uso de tus datos (derechos ARCO).\n\nPuedes descargar tus datos o borrar tu cuenta desde esta pantalla.'
+    );
+  }
+
+  function showHelp() {
+    Alert.alert(
+      'Buscar ayuda profesional',
+      'MIMO es una herramienta de acompañamiento, no sustituye la atención de un profesional.\n\n• Línea de la Vida: 800 911 2000\n• SAPTEL: 55 5259 8121\n\nSi estás en peligro inmediato, llama al 911.',
+      [
+        { text: 'Cerrar', style: 'cancel' },
+        { text: 'Llamar a la Línea de la Vida', onPress: () => Linking.openURL('tel:8009112000') },
+      ]
+    );
+  }
+
+  const switchProps = { trackColor: { true: theme.primary, false: theme.border } };
+
+  const LinkRow = ({ label, onPress }) => (
+    <TouchableOpacity style={styles.linkRow} onPress={onPress}>
+      <Text style={[styles.linkText, { color: theme.primary }]}>{label}</Text>
+      <Ionicons name="arrow-up-outline" size={16} color={theme.primary} style={{ transform: [{ rotate: '45deg' }] }} />
+    </TouchableOpacity>
+  );
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={[styles.kicker, { color: theme.primaryDark }]}>TU ESPACIO PERSONAL</Text>
-        <Text style={[styles.title, { color: theme.text }]}>Configuración</Text>
+        <Text style={[styles.title, { color: theme.primary }]}>Configuración</Text>
 
-        {/* Tarjeta editable de MIMO */}
-        <View style={[styles.card, { backgroundColor: theme.cardMint }]}>
-          <MimoAvatar species={mimo.species} mood={mimo.mood_state} accessory={mimo.equipped_accessory} size={64} />
+        {/* Cuenta (tocable para editar nombre y foto/avatar) */}
+        <TouchableOpacity style={styles.accountRow} onPress={openEditModal} activeOpacity={0.8}>
+          <View style={[styles.avatar, { borderColor: theme.primary, backgroundColor: theme.card }]}>
+            <Text style={[styles.avatarText, { color: theme.primary }]}>{avatarSymbol}</Text>
+          </View>
           <View style={{ flex: 1 }}>
-            {editingName ? (
-              <View style={styles.editRow}>
-                <TextInput
-                  style={[styles.nameInput, { backgroundColor: theme.card, color: theme.text }]}
-                  value={nameDraft}
-                  onChangeText={setNameDraft}
-                />
-                <TouchableOpacity onPress={saveMimoName}>
-                  <Text style={{ fontWeight: '800', color: theme.primaryDark }}>Guardar</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.editRow}>
-                <Text style={[styles.mimoTitle, { color: theme.text }]}>{mimo.name}</Text>
-                <TouchableOpacity onPress={() => { setNameDraft(mimo.name); setEditingName(true); }}>
-                  <Ionicons name="pencil-outline" size={18} color={theme.primaryDark} />
-                </TouchableOpacity>
-              </View>
-            )}
-            <Text style={[styles.mimoSub, { color: theme.primaryDark }]}>
-              Nivel {mimo.level || 1} · {mimo.species === 'dog' ? 'Perrito' : 'Criatura original'}
+            <Text style={[styles.name, { color: theme.text }]}>{displayName}</Text>
+            <Text style={[styles.email, { color: theme.textMuted }]}>
+              {profile.isGuest ? 'Sin correo (modo invitado)' : profile.email}
             </Text>
           </View>
-        </View>
-
-        {/* Preferencias */}
-        <View style={[styles.groupCard, { backgroundColor: theme.card }]}>
-          <View style={styles.row}>
-            <Text style={[styles.rowLabel, { color: theme.text }]}>Recordatorios amables</Text>
-            <Switch value={remindersEnabled} onValueChange={setRemindersEnabled} />
-          </View>
-          <View style={styles.row}>
-            <Text style={[styles.rowLabel, { color: theme.text }]}>Sonidos de bienestar</Text>
-            <Switch value={soundEnabled} onValueChange={setSoundEnabled} />
-          </View>
-          <View style={styles.row}>
-            <Text style={[styles.rowLabel, { color: theme.text }]}>Modo oscuro</Text>
-            <Switch value={darkMode} onValueChange={setDarkMode} />
-          </View>
-        </View>
-
-        {/* Privacidad y derechos ARCO */}
-        <View style={[styles.groupCard, { backgroundColor: theme.card }]}>
-          <Text style={[styles.groupTitle, { color: theme.text }]}>Privacidad y datos (ARCO)</Text>
-          <TouchableOpacity style={styles.linkRow} onPress={handleExportArco}>
-            <Text style={[styles.linkText, { color: theme.primaryDark }]}>Descargar mis datos (Acceso / Portabilidad)</Text>
-            <Ionicons name="download-outline" size={18} color={theme.primaryDark} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.linkRow} onPress={handleDeleteArco}>
-            <Text style={[styles.linkText, { color: '#C94A4A' }]}>Eliminar cuenta y datos permanentemente</Text>
-            <Ionicons name="trash-outline" size={18} color="#C94A4A" />
-          </TouchableOpacity>
-        </View>
-
-        {/* Ayuda y líneas de apoyo */}
-        <TouchableOpacity
-          style={[styles.groupCard, { backgroundColor: theme.card }]}
-          onPress={() =>
-            Alert.alert(
-              'Ayuda y líneas de apoyo',
-              'MIMOCARE es una herramienta de acompañamiento diario.\n\nSi necesitas hablar con alguien:\n• Línea de la Vida: 800 911 2000\n• SAPTEL: 55 5259 8121'
-            )
-          }
-        >
-          <Text style={[styles.groupTitle, { color: theme.text }]}>Ayuda y recursos</Text>
-          <Text style={[styles.helpSub, { color: theme.textMuted }]}>Información de apoyo y preguntas frecuentes</Text>
+          <Ionicons name="create-outline" size={20} color={theme.primary} />
         </TouchableOpacity>
 
+        {/* Bienestar y resúmenes */}
+        <Text style={[styles.section, { color: theme.text }]}>Seguimiento y bienestar</Text>
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <TouchableOpacity
+            style={styles.linkRow}
+            onPress={() => navigation.navigate('Summary')}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+              <Ionicons name="journal-outline" size={20} color={theme.primary} />
+              <Text style={[styles.linkText, { color: theme.text }]}>
+                Resúmenes, check-ins y diario
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.primary} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Notificaciones */}
+        <Text style={[styles.section, { color: theme.text }]}>Notificaciones</Text>
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={styles.row}>
+            <Ionicons name="notifications-outline" size={22} color={theme.primary} />
+            <Text style={[styles.rowLabel, { color: theme.text }]}>Notificación por hábito</Text>
+            <Switch value={remindersEnabled} onValueChange={setRemindersEnabled} {...switchProps} />
+          </View>
+          <View style={styles.row}>
+            <Ionicons name="document-text-outline" size={22} color={theme.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowLabel, { color: theme.text, flex: 0 }]}>Resumen</Text>
+              <Text style={[styles.rowSub, { color: theme.textMuted }]}>Cada día a las 21:00 hrs</Text>
+            </View>
+            <Switch value={dailySummary} onValueChange={setDailySummary} {...switchProps} />
+          </View>
+          <View style={styles.row}>
+            <Ionicons name="contrast-outline" size={22} color={theme.primary} />
+            <Text style={[styles.rowLabel, { color: theme.text }]}>Modo oscuro</Text>
+            <Switch value={darkMode} onValueChange={setDarkMode} {...switchProps} />
+          </View>
+        </View>
+
+        {/* Legal */}
+        <Text style={[styles.section, { color: theme.text }]}>Legal</Text>
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <LinkRow label="Privacidad y derechos" onPress={showPrivacy} />
+          <LinkRow label="Descargar mis datos" onPress={handleExport} />
+          <LinkRow label="Buscar ayuda profesional" onPress={showHelp} />
+        </View>
+
         <TouchableOpacity
-          style={[styles.logoutBtn, { borderColor: theme.border }]}
-          onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Auth' }] })}
+          onPress={handleDelete}
+          disabled={busy}
+          style={[styles.deleteBtn, { backgroundColor: theme.primary, opacity: busy ? 0.6 : 1 }]}
         >
-          <Text style={[styles.logoutText, { color: theme.text }]}>Cerrar sesión</Text>
+          <Ionicons name="trash-outline" size={20} color={onPrimary} />
+          <Text style={[styles.deleteText, { color: onPrimary }]}>Borrar mi cuenta</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={handleLogout} style={[styles.logoutBtn, { borderColor: theme.border }]}>
+          <Text style={{ color: theme.text, fontWeight: '700' }}>Cerrar sesión</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      {/* Modal para editar nombre y foto/avatar */}
+      <Modal
+        visible={editModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>Editar perfil</Text>
+
+            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Tu nombre</Text>
+            <TextInput
+              value={editName}
+              onChangeText={setEditName}
+              placeholder="Escribe tu nombre"
+              placeholderTextColor={theme.textMuted}
+              maxLength={30}
+              style={[
+                styles.modalInput,
+                { backgroundColor: theme.bg, color: theme.text, borderColor: theme.border },
+              ]}
+            />
+
+            <Text style={[styles.modalLabel, { color: theme.textMuted, marginTop: 12 }]}>
+              Ícono o foto de perfil
+            </Text>
+            <View style={styles.avatarPicker}>
+              <TouchableOpacity
+                onPress={() => setEditAvatar('')}
+                style={[
+                  styles.avatarOption,
+                  {
+                    backgroundColor: theme.bg,
+                    borderColor: editAvatar === '' ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <Text style={{ color: theme.text, fontWeight: '800', fontSize: 16 }}>{initial}</Text>
+              </TouchableOpacity>
+              {AVATAR_OPTIONS.map((em) => (
+                <TouchableOpacity
+                  key={em}
+                  onPress={() => setEditAvatar(em)}
+                  style={[
+                    styles.avatarOption,
+                    {
+                      backgroundColor: theme.bg,
+                      borderColor: editAvatar === em ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 20 }}>{em}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                onPress={() => setEditModalVisible(false)}
+                style={[styles.modalBtn, { borderColor: theme.border, borderWidth: 1.5 }]}
+              >
+                <Text style={{ color: theme.text, fontWeight: '700' }}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSaveProfile}
+                disabled={savingProfile}
+                style={[styles.modalBtn, { backgroundColor: theme.primary, opacity: savingProfile ? 0.7 : 1 }]}
+              >
+                {savingProfile ? (
+                  <ActivityIndicator color={onPrimary} />
+                ) : (
+                  <Text style={{ color: onPrimary, fontWeight: '700' }}>Guardar</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scroll: { padding: 22, gap: 14 },
-  kicker: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
-  title: { fontSize: 28, fontWeight: '800' },
-  card: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: 22, gap: 14 },
-  editRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  nameInput: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, fontSize: 16, fontWeight: '700', minWidth: 110 },
-  mimoTitle: { fontSize: 18, fontWeight: '800' },
-  mimoSub: { fontSize: 12, fontWeight: '700', marginTop: 2 },
-  groupCard: { borderRadius: 22, padding: 16, gap: 14 },
-  groupTitle: { fontSize: 16, fontWeight: '800' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowLabel: { fontSize: 15, fontWeight: '600' },
-  linkRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
-  linkText: { fontSize: 14, fontWeight: '700', flex: 1 },
-  helpSub: { fontSize: 13 },
-  logoutBtn: { borderWidth: 1, borderRadius: 22, paddingVertical: 14, alignItems: 'center', marginBottom: 16 },
-  logoutText: { fontWeight: '700', fontSize: 14 },
+  scroll: { padding: 22, gap: 12, paddingBottom: 40 },
+  title: { fontSize: 26, fontWeight: '800' },
+  accountRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: {
+    width: 52, height: 52, borderRadius: 26, borderWidth: 2,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  avatarText: { fontSize: 22, fontWeight: '800' },
+  name: { fontSize: 17, fontWeight: '800' },
+  email: { fontSize: 13, marginTop: 2 },
+  section: { fontSize: 15, fontWeight: '700', marginTop: 6 },
+  card: { borderRadius: 18, borderWidth: 1.5, padding: 14, gap: 14 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  rowLabel: { flex: 1, fontSize: 15, fontWeight: '600' },
+  rowSub: { fontSize: 12 },
+  linkRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  linkText: { fontSize: 15, fontWeight: '700' },
+  deleteBtn: {
+    flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center',
+    borderRadius: 26, paddingVertical: 14, marginTop: 6,
+  },
+  deleteText: { fontSize: 15, fontWeight: '700' },
+  logoutBtn: { borderWidth: 1.5, borderRadius: 26, paddingVertical: 13, alignItems: 'center' },
+  modalBackdrop: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center', padding: 22,
+  },
+  modalCard: { borderRadius: 22, borderWidth: 1.5, padding: 20, gap: 8 },
+  modalTitle: { fontSize: 19, fontWeight: '800', marginBottom: 4 },
+  modalLabel: { fontSize: 12.5, fontWeight: '600' },
+  modalInput: {
+    borderWidth: 1.5, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15,
+  },
+  avatarPicker: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 },
+  avatarOption: {
+    width: 44, height: 44, borderRadius: 22, borderWidth: 1.5,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  modalBtn: { flex: 1, paddingVertical: 12, borderRadius: 22, alignItems: 'center' },
 });

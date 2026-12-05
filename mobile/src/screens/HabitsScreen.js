@@ -7,6 +7,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { api, saveCache } from '../services/api';
+import AddHabitModal from '../components/AddHabitModal';
 
 const WEEK = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const MONTHS = [
@@ -123,21 +124,16 @@ export default function HabitsScreen({ navigation }) {
     }
   }
 
-  async function handleAddHabit() {
-    if (!newTitle.trim()) return;
+   async function handleAddHabit(item) {
     try {
-      await api.createHabits(userId, [{
-        title: newTitle.trim(),
-        subtitle: newSubtitle.trim() || 'A mi propio ritmo',
-        icon: 'sparkles-outline',
-      }]);
+      await api.createHabits(userId, [item]);
       await reload();
       refreshAll(userId);
-      setNewTitle('');
-      setNewSubtitle('');
       setModalVisible(false);
+      return true;
     } catch (e) {
       Alert.alert('No se pudo guardar', e.message);
+      return false;
     }
   }
 
@@ -322,39 +318,11 @@ export default function HabitsScreen({ navigation }) {
         )}
       </ScrollView>
 
-      {/* Modal nuevo hábito */}
-      <Modal visible={modalVisible} transparent animationType="slide">
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
-            <Text style={[styles.modalTitle, { color: theme.text }]}>Nuevo hábito amable</Text>
-            <TextInput
-              style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.bg }]}
-              placeholder="Ej. Leer 5 páginas"
-              placeholderTextColor={theme.textMuted}
-              value={newTitle}
-              onChangeText={setNewTitle}
-            />
-            <TextInput
-              style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.bg }]}
-              placeholder="Subtítulo opcional (ej. Antes de dormir)"
-              placeholderTextColor={theme.textMuted}
-              value={newSubtitle}
-              onChangeText={setNewSubtitle}
-            />
-            <View style={styles.modalBtns}>
-              <TouchableOpacity onPress={() => setModalVisible(false)} style={styles.cancelBtn}>
-                <Text style={{ color: theme.textMuted, fontWeight: '700' }}>Cancelar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleAddHabit}
-                style={[styles.confirmBtn, { backgroundColor: theme.primary }]}
-              >
-                <Text style={{ color: theme.onPrimary || '#fff', fontWeight: '700' }}>Guardar</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+     <AddHabitModal
+  visible={modalVisible}
+  onClose={() => setModalVisible(false)}
+  onSave={handleAddHabit}
+/>
     </SafeAreaView>
   );
 }

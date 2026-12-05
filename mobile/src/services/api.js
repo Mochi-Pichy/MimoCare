@@ -8,6 +8,7 @@ import {
   orderBy, limit, writeBatch, runTransaction, serverTimestamp,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { HABIT_PRESETS } from '../utils/habitPresets';
 
 // ---------- helpers ----------
 const pad = (n) => String(n).padStart(2, '0');
@@ -24,8 +25,16 @@ const logsCol = (uid) => collection(db, 'users', uid, 'logs');
 const checkinsCol = (uid) => collection(db, 'users', uid, 'checkins');
 
 const NEW_MIMO = {
-  name: 'MIMO', species: 'original', level: 1, xp: 0, coins: 50,
-  mood_state: 'calm', equipped_accessory: null,
+  name: 'MIMO',
+  species: 'original',
+  style_key: 'classic',
+  level: 1,
+  xp: 0,
+  coins: 50,
+  mood_state: 'calm',
+  equipped_accessory: null,
+  equipped_decor: null,
+  owned: [],
 };
 
 const AUTH_ERRORS = {
@@ -49,11 +58,21 @@ async function createUserDoc(uid, data) {
 async function rewardMimo(uid, xpGain = 20, coinsGain = 10, extra = {}) {
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(userRef(uid));
-    const m = snap.data().mimo;
-    let xp = m.xp + xpGain;
-    let level = m.level;
-    if (xp >= 200) { level += Math.floor(xp / 200); xp = xp % 200; }
-    const mimo = { ...m, xp, level, coins: m.coins + coinsGain, mood_state: 'happy', ...extra };
+    const m = { ...NEW_MIMO, ...(snap.data()?.mimo || {}) };
+    let xp = (m.xp ?? 0) + xpGain;
+    let level = m.level ?? 1;
+    if (xp >= 200) {
+      level += Math.floor(xp / 200);
+      xp = xp % 200;
+    }
+    const mimo = {
+      ...m,
+      xp,
+      level,
+      coins: (m.coins ?? 0) + coinsGain,
+      mood_state: 'happy',
+      ...extra,
+    };
     tx.update(userRef(uid), { mimo });
     return mimo;
   });
@@ -90,6 +109,7 @@ export async function saveCache(data) {
 // ---------- API ----------
 export const api = {
   saveCache,
+  getCurrentUserId: () => auth.currentUser?.uid || null,
   createHabits(uid, items) { return this.addHabits(uid, items); },
 
   // Auth
@@ -123,22 +143,30 @@ export const api = {
   async getMimo(uid) {
     const snap = await getDoc(userRef(uid));
     if (!snap.exists()) throw new Error('MIMO no encontrado');
-    return snap.data().mimo;
+    return { ...NEW_MIMO, ...(snap.data().mimo || {}) };
   },
   async updateMimo(uid, patch) {
     const fields = Object.fromEntries(Object.entries(patch).map(([k, v]) => [`mimo.${k}`, v]));
     await updateDoc(userRef(uid), fields);
     return this.getMimo(uid);
   },
-  async buyAccessory(uid, accessory, cost) {
+  async buyItem(uid, itemId, cost) {
     return runTransaction(db, async (tx) => {
       const snap = await tx.get(userRef(uid));
-      const m = snap.data().mimo;
-      if (m.coins < cost) throw new Error('Monedas insuficientes');
-      const mimo = { ...m, coins: m.coins - cost, equipped_accessory: accessory };
+      const m = { ...NEW_MIMO, ...(snap.data()?.mimo || {}) };
+      const owned = m.owned ?? [];
+      if (owned.includes(itemId)) return m;
+      const currentCoins = m.coins ?? 0;
+      if (currentCoins < cost) throw new Error('Monedas insuficientes');
+      const mimo = { ...m, coins: currentCoins - cost, owned: [...owned, itemId] };
       tx.update(userRef(uid), { mimo });
       return mimo;
     });
+  },
+  // slot: 'accessory' | 'decor' | 'style'. itemId = null para quitar
+  async equipItem(uid, slot, itemId) {
+    const field = { accessory: 'equipped_accessory', decor: 'equipped_decor', style: 'style_key' }[slot];
+    return this.updateMimo(uid, { [field]: slot === 'style' ? itemId || 'classic' : itemId });
   },
 
   // Hábitos
@@ -151,8 +179,25 @@ export const api = {
     logs.forEach((d) => { byHabit[d.data().habitId] = d.data(); });
     const wd = weekdayIdx(date);
 
-    return hs.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
+    const upgrades = [];
+    const all = hs.docs.map((d) => {
+      const data = d.data();
+      if (data.unit == null) {
+        const preset = HABIT_PRESETS.find((p) => p.title === data.title);
+        if (preset) {
+          const extra = {
+            goal: preset.goal, unit: preset.unit,
+            unitPlural: preset.unitPlural, step: preset.step,
+          };
+          upgrades.push(updateDoc(d.ref, extra));
+          return { id: d.id, ...data, ...extra };
+        }
+      }
+      return { id: d.id, ...data };
+    });
+    await Promise.all(upgrades);
+
+    return all
       .filter((h) => !h.days || h.days.includes(wd))
       .map((h) => {
         const log = byHabit[h.id];
@@ -217,17 +262,26 @@ export const api = {
   },
 
   // Check-in
-  async checkIn(uid, { mood, energy_level, causes }) {
+  async checkIn(uid, { mood, score = 3, energy = 2, feelings = [], note = '' }) {
     const date = dateStr();
-    await setDoc(doc(checkinsCol(uid), date), {
-      date, mood, energy_level: energy_level || 3, causes: causes || '',
-    });
-    const mimoMood = mood === 'low_energy' ? 'tired' : mood === 'great' ? 'happy' : 'calm';
-    const mimo = await rewardMimo(uid, 15, 5, { mood_state: mimoMood });
+    const ref = doc(checkinsCol(uid), date);
+    const existed = (await getDoc(ref)).exists();
+    await setDoc(ref, { date, mood, score, energy, feelings, note });
+
+    const mimoMood = energy === 1 ? 'tired' : score >= 4 ? 'happy' : 'calm';
+    const mimo = existed
+      ? await this.updateMimo(uid, { mood_state: mimoMood })
+      : await rewardMimo(uid, 15, 5, { mood_state: mimoMood });
 
     const recent = await getDocs(query(checkinsCol(uid), orderBy('date', 'desc'), limit(3)));
-    const showHelpLines = recent.size === 3 && recent.docs.every((d) => d.data().mood === 'low_energy');
+    const showHelpLines = recent.size === 3 && recent.docs.every((d) => (d.data().score ?? 3) <= 2);
     return { mimo, showHelpLines };
+  },
+  submitCheckIn(uid, payload) { return this.checkIn(uid, payload); },
+
+  async getCheckIn(uid, date = dateStr()) {
+    const snap = await getDoc(doc(checkinsCol(uid), date));
+    return snap.exists() ? snap.data() : null;
   },
 
   // Estadísticas (últimos 7 días)
@@ -252,6 +306,128 @@ export const api = {
       percentage: Math.min(100, Math.round((careMoments / weeklyTarget) * 100)),
       weeklyTarget,
       dailyBreakdown: days.map((d) => ({ log_date: d, completed: byDay[d] || 0 })),
+    };
+  },
+
+  async getProfile(uid) {
+    const snap = await getDoc(userRef(uid));
+    const d = snap.data() || {};
+    return {
+      name: d.name || '',
+      email: d.email || auth.currentUser?.email || '',
+      isGuest: d.isGuest === true,
+    };
+  },
+
+  // Reporte para Estadísticas. period: 'week' | 'month'. offset: 0 = actual, 1 = anterior...
+  async getReport(uid, { period = 'week', offset = 0 } = {}) {
+    const MONTHS_S = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const MONTHS_L = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
+      'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayS = dateStr(today);
+
+    let start;
+    let end;
+    if (period === 'week') {
+      start = new Date(today);
+      start.setDate(today.getDate() - ((today.getDay() + 6) % 7) - offset * 7);
+      end = new Date(start);
+      end.setDate(start.getDate() + 6);
+    } else {
+      start = new Date(today.getFullYear(), today.getMonth() - offset, 1);
+      end = new Date(start.getFullYear(), start.getMonth() + 1, 0);
+    }
+    const startS = dateStr(start);
+    const endS = dateStr(end);
+
+    const lookback = new Date(today);
+    lookback.setDate(today.getDate() - 59);
+    const fetchFrom = dateStr(lookback) < startS ? dateStr(lookback) : startS;
+
+    const [logsSnap, checkSnap, habitsSnap] = await Promise.all([
+      getDocs(query(logsCol(uid), where('date', '>=', fetchFrom))),
+      getDocs(query(checkinsCol(uid), where('date', '>=', startS), where('date', '<=', endS))),
+      getDocs(query(habitsCol(uid), where('is_active', '==', true))),
+    ]);
+
+    const habitDays = habitsSnap.docs.map((d) => d.data().days ?? ALL_DAYS);
+    const done = {};
+    const skipped = {};
+    logsSnap.forEach((d) => {
+      const l = d.data();
+      if (l.status === 'completed') done[l.date] = (done[l.date] || 0) + 1;
+      else if (l.status === 'skipped') skipped[l.date] = (skipped[l.date] || 0) + 1;
+    });
+
+    const days = [];
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const s = dateStr(d);
+      if (s > todayS) {
+        days.push({ date: s, completed: 0, scheduled: 0, future: true });
+      } else {
+        const wd = (d.getDay() + 6) % 7;
+        const sched = habitDays.filter((ds) => ds.includes(wd)).length - (skipped[s] || 0);
+        const completed = done[s] || 0;
+        days.push({ date: s, completed, scheduled: Math.max(sched, completed, 0), future: false });
+      }
+    }
+
+    let bars;
+    if (period === 'week') {
+      const L = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+      bars = days.map((x, i) => ({ ...x, label: L[i], isToday: x.date === todayS }));
+    } else {
+      bars = [];
+      for (let i = 0; i < days.length; i += 7) {
+        const chunk = days.slice(i, i + 7);
+        bars.push({
+          label: `S${bars.length + 1}`,
+          completed: chunk.reduce((a, x) => a + x.completed, 0),
+          scheduled: chunk.reduce((a, x) => a + x.scheduled, 0),
+          future: chunk.every((x) => x.future),
+          isToday: chunk.some((x) => x.date === todayS),
+        });
+      }
+    }
+    bars = bars.map((b) => ({ ...b, pct: b.scheduled ? Math.round((b.completed / b.scheduled) * 100) : 0 }));
+
+    const completed = days.reduce((a, x) => a + x.completed, 0);
+    const scheduled = days.reduce((a, x) => a + x.scheduled, 0);
+
+    const moods = {};
+    checkSnap.forEach((d) => {
+      const m = d.data().mood;
+      if (m) moods[m] = (moods[m] || 0) + 1;
+    });
+
+    let streak = 0;
+    for (let i = 0; i < 60; i++) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      const s = dateStr(d);
+      if (done[s]) streak += 1;
+      else if (skipped[s] || i === 0) continue;
+      else break;
+    }
+
+    const label =
+      period === 'week'
+        ? start.getMonth() === end.getMonth()
+          ? `${start.getDate()} - ${end.getDate()} ${MONTHS_S[end.getMonth()]}`
+          : `${start.getDate()} ${MONTHS_S[start.getMonth()]} - ${end.getDate()} ${MONTHS_S[end.getMonth()]}`
+        : `${MONTHS_L[start.getMonth()]} ${start.getFullYear()}`;
+
+    return {
+      label,
+      bars,
+      completed,
+      scheduled,
+      percentage: scheduled ? Math.round((completed / scheduled) * 100) : 0,
+      moods,
+      streak,
     };
   },
 

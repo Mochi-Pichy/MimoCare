@@ -7,4 +7,12 @@ export const PETS = [
   { id: 'conejito', label: 'Conejito', emoji: '🐰', image: require('../../assets/pets/conejito.png') },
 ];
 
-export const getPet = (id) => PETS.find((p) => p.id === id) ?? PETS[0];
+// Nombres de especies de versiones anteriores
+const ALIASES = {
+  dog: 'perrito', perro: 'perrito',
+  cat: 'gatito', gato: 'gatito',
+  turtle: 'tortuga', rabbit: 'conejito', bunny: 'conejito', conejo: 'conejito',
+};
+
+export const getPet = (id) =>
+  PETS.find((p) => p.id === (ALIASES[id] ?? id)) ?? PETS[0];

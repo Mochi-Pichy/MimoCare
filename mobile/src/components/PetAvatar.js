@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, Animated, Easing } from 'react-native';
-import { getPet } from '../utils/pets';
+import { getPet, PETS } from '../utils/pets';
+import { getAccessory, NATIVE_ORIGINAL_ACCESSORIES } from '../utils/catalog';
 import { useApp } from '../context/AppContext';
 import MimoAvatar from './MimoAvatar';
 
@@ -21,7 +22,6 @@ export default function PetAvatar({
 
   const duration = mood === 'tired' ? 1800 : mood === 'happy' ? 800 : 1100;
 
-  // Respiración continua
   useEffect(() => {
     if (!animated) {
       float.setValue(0);
@@ -37,13 +37,11 @@ export default function PetAvatar({
     return () => loop.stop();
   }, [animated, duration, float]);
 
-  // Saltito al cambiar de mascota
   useEffect(() => {
     pop.setValue(0.85);
     Animated.spring(pop, { toValue: 1, friction: 4, tension: 120, useNativeDriver: true }).start();
   }, [petId, pop]);
 
-  // Meneo al acariciar
   useEffect(() => {
     if (!isPetting) return;
     Animated.sequence([
@@ -54,21 +52,39 @@ export default function PetAvatar({
     ]).start();
   }, [isPetting, wiggle]);
 
-  // La criatura original usa tu dibujo de siempre
-  if (petId === 'original') {
-    return (
+  const fallbackPet = PETS?.[0] || { id: 'original', label: 'Original', emoji: '✨' };
+  const pet = getPet(petId) || fallbackPet;
+  const isOriginal = pet.id === 'original';
+  const acc = getAccessory(accessory);
+  const nativeAcc = isOriginal && NATIVE_ORIGINAL_ACCESSORIES.includes(accessory);
+
+  const badge =
+    acc && !nativeAcc ? (
+      <Text style={{ position: 'absolute', top: size * 0.02, right: size * 0.02, fontSize: size * 0.26 }}>
+        {acc.emoji}
+      </Text>
+    ) : null;
+
+  if (isOriginal) {
+    const avatar = (
       <MimoAvatar
         species="original"
         mood={mood}
-        accessory={accessory}
+        accessory={nativeAcc ? accessory : null}
         styleKey={styleKey}
         isPetting={isPetting}
         size={size}
       />
     );
+    if (!badge) return avatar;
+    return (
+      <View style={{ width: size, height: size }}>
+        {avatar}
+        {badge}
+      </View>
+    );
   }
 
-  const pet = getPet(petId);
   const translateY = float.interpolate({ inputRange: [0, 1], outputRange: [0, -size * 0.05] });
   const scaleY = float.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] });
   const scaleX = float.interpolate({ inputRange: [0, 1], outputRange: [1, 0.97] });
@@ -80,7 +96,7 @@ export default function PetAvatar({
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: circle ? theme.accentLilac : 'transparent',
+        backgroundColor: circle ? (theme.accentLilac || theme.card) : 'transparent',
         alignItems: 'center',
         justifyContent: 'center',
       }}
@@ -96,8 +112,9 @@ export default function PetAvatar({
           }}
         />
       ) : (
-        <Text style={{ fontSize: size * 0.5 }}>{pet.emoji}</Text>
+        <Text style={{ fontSize: size * 0.5 }}>{pet.emoji || '✨'}</Text>
       )}
+      {badge}
     </View>
   );
 }

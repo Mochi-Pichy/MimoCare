@@ -1,291 +1,171 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  SafeAreaView,
-  ScrollView,
-  Alert,
+  View, Text, TouchableOpacity, ScrollView, Alert, ActivityIndicator, StyleSheet,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
-import MimoAvatar from '../components/MimoAvatar';
-
-const SPECIES_OPTIONS = [
-  {
-    key: 'original',
-    label: 'MIMO regordete',
-    subtitle: 'Con hojita y pancita suave',
-  },
-  {
-    key: 'dog',
-    label: 'Perrito',
-    subtitle: 'Orejas tiernas y patitas',
-  },
-];
-
-const STYLE_ITEMS = [
-  { key: 'classic', name: 'Clásico', cost: 0 },
-  { key: 'mint', name: 'Bosque Menta', cost: 20 },
-  { key: 'peach', name: 'Atardecer Melocotón', cost: 25 },
-  { key: 'cosmic', name: 'Noche Cósmica', cost: 30 },
-];
-
-const ACCESSORIES = [
-  { key: 'crown', name: 'Coronita', cost: 25, icon: '👑' },
-  { key: 'glasses', name: 'Lentes cute', cost: 20, icon: '🤓' },
-  { key: 'scarf', name: 'Bufandita', cost: 20, icon: '🧣' },
-];
+import PetStage from '../components/PetStage';
+import { getPet } from '../utils/pets';
+import { ACCESSORIES, DECORATIONS, STYLES } from '../utils/catalog';
 
 export default function StoreScreen({ navigation }) {
-  const { theme, userId, mimo, setMimo, refreshAll } = useApp();
-  const [unlockedStyles, setUnlockedStyles] = useState(['classic']);
-  const [unlockedAccs, setUnlockedAccs] = useState([]);
-  const [busyKey, setBusyKey] = useState(null);
+  const { theme, userId, mimo, setMimo } = useApp();
+  const [tab, setTab] = useState('acc');
+  const [selected, setSelected] = useState(null);
+  const [busy, setBusy] = useState(false);
 
-  const storageKey = `@mimocare_unlocks_${userId || 'guest'}`;
+  const onPrimary = theme.onPrimary || '#fff';
+  const success = theme.success || theme.primary;
+  const species = getPet(mimo.species).id;
+  const owned = mimo.owned ?? [];
+  const coins = mimo.coins ?? 0;
+  const has = (it) => it.cost === 0 || owned.includes(it.id);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const raw = await AsyncStorage.getItem(storageKey);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed.styles)) setUnlockedStyles(parsed.styles);
-          if (Array.isArray(parsed.accessories)) setUnlockedAccs(parsed.accessories);
-        }
-      } catch (_) {}
-    })();
-  }, [storageKey]);
+  const CFG = {
+    acc:   { slot: 'accessory', items: ACCESSORIES },
+    decor: { slot: 'decor',     items: DECORATIONS },
+    style: { slot: 'style',     items: STYLES.filter((s) => s.cost > 0) },
+  };
+  const cfg = CFG[tab];
+  const selectedItem = cfg.items.find((i) => i.id === selected) || null;
 
-  async function persistUnlocks(nextStyles, nextAccs) {
-    setUnlockedStyles(nextStyles);
-    setUnlockedAccs(nextAccs);
-    try {
-      await AsyncStorage.setItem(
-        storageKey,
-        JSON.stringify({ styles: nextStyles, accessories: nextAccs })
-      );
-    } catch (_) {}
+  const tabs = [
+    { k: 'acc', l: 'Accesorios' },
+    { k: 'decor', l: 'Decoración' },
+  ];
+  if (species === 'original') tabs.push({ k: 'style', l: 'Color' });
+
+  const previewAcc = tab === 'acc' && selected ? selected : mimo.equipped_accessory;
+  const previewDecor = tab === 'decor' && selected ? selected : mimo.equipped_decor;
+  const previewStyle = tab === 'style' && selected ? selected : mimo.style_key || 'classic';
+
+  function changeTab(k) {
+    setTab(k);
+    setSelected(null);
   }
 
-  async function handleSelectSpecies(nextSpecies) {
-    if (mimo.species === nextSpecies || busyKey) return;
-    setBusyKey(`species-${nextSpecies}`);
+  const isOwned = selectedItem ? has(selectedItem) : false;
+  const notEnough = selectedItem ? coins < selectedItem.cost : false;
+  const actionDisabled = !selectedItem || isOwned || notEnough || busy;
+  const actionLabel = !selectedItem
+    ? 'Elige un artículo'
+    : isOwned
+      ? 'Ya lo tienes ✓'
+      : `Comprar · 🪙 ${selectedItem.cost}`;
 
-    const updated = { ...mimo, species: nextSpecies };
-    setMimo((prev) => ({ ...prev, species: nextSpecies }));
-    await api.saveCache({ mimo: updated });
-
+  async function handleBuy() {
+    if (actionDisabled) return;
+    setBusy(true);
     try {
-      if (userId) {
-        await api.updateMimo(userId, { species: nextSpecies });
-      }
-    } catch (_) {
-      // Si el servidor no responde, conserva el cambio local y en caché
+      await api.buyItem(userId, selectedItem.id, selectedItem.cost);
+      const updated = await api.equipItem(userId, cfg.slot, selectedItem.id); // se equipa al comprar
+      setMimo((prev) => ({ ...prev, ...updated }));
+      setSelected(null);
+      Alert.alert(
+        '¡Listo!',
+        `${selectedItem.label} ya es tuyo y ${mimo.name || 'MIMO'} lo lleva puesto. Puedes cambiarlo en el Closet.`
+      );
+    } catch (e) {
+      Alert.alert('No se pudo comprar', e.message);
     } finally {
-      setBusyKey(null);
+      setBusy(false);
     }
-  }
-
-  async function handleStyleAction(item) {
-    if (busyKey) return;
-    const isUnlocked = unlockedStyles.includes(item.key);
-    const isEquipped = (mimo.style_key || 'classic') === item.key;
-
-    if (isUnlocked) {
-      if (isEquipped) return;
-      setBusyKey(item.key);
-      const updated = { ...mimo, style_key: item.key };
-      setMimo(updated);
-      await api.saveCache({ mimo: updated });
-      try {
-        if (userId) await api.updateMimo(userId, { style_key: item.key });
-      } catch (_) {}
-      setBusyKey(null);
-      return;
-    }
-
-    const currentCoins = mimo.coins ?? 0;
-    if (currentCoins < item.cost) {
-      Alert.alert(
-        'Monedas insuficientes',
-        `Necesitas ${item.cost} monedas para desbloquear ${item.name}.`
-      );
-      return;
-    }
-
-    setBusyKey(item.key);
-    const nextCoins = currentCoins - item.cost;
-    const nextStyles = [...unlockedStyles, item.key];
-    const updated = { ...mimo, coins: nextCoins, style_key: item.key };
-
-    setMimo(updated);
-    await persistUnlocks(nextStyles, unlockedAccs);
-    await api.saveCache({ mimo: updated });
-
-    try {
-      if (userId) {
-        await api.updateMimo(userId, { coins: nextCoins, style_key: item.key });
-        await refreshAll(userId);
-      }
-    } catch (_) {}
-    setBusyKey(null);
-  }
-
-  async function handleAccessoryAction(item) {
-    if (busyKey) return;
-    const isUnlocked = unlockedAccs.includes(item.key);
-    const isEquipped = mimo.equipped_accessory === item.key;
-
-    if (isUnlocked) {
-      const nextAcc = isEquipped ? null : item.key;
-      setBusyKey(item.key);
-      const updated = { ...mimo, equipped_accessory: nextAcc };
-      setMimo(updated);
-      await api.saveCache({ mimo: updated });
-      try {
-        if (userId) await api.updateMimo(userId, { equipped_accessory: nextAcc });
-      } catch (_) {}
-      setBusyKey(null);
-      return;
-    }
-
-    const currentCoins = mimo.coins ?? 0;
-    if (currentCoins < item.cost) {
-      Alert.alert(
-        'Monedas insuficientes',
-        `Necesitas ${item.cost} monedas para comprar ${item.name}.`
-      );
-      return;
-    }
-
-    setBusyKey(item.key);
-    const nextCoins = currentCoins - item.cost;
-    const nextAccs = [...unlockedAccs, item.key];
-    const updated = { ...mimo, coins: nextCoins, equipped_accessory: item.key };
-
-    setMimo(updated);
-    await persistUnlocks(unlockedStyles, nextAccs);
-    await api.saveCache({ mimo: updated });
-
-    try {
-      if (userId) {
-        await api.buyAccessory(userId, item.key, item.cost);
-        await refreshAll(userId);
-      }
-    } catch (_) {}
-    setBusyKey(null);
   }
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Ionicons name="chevron-back" size={22} color={theme.text} />
+        <View style={styles.headerRow}>
+          <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
+            <Ionicons name="chevron-back" size={26} color={theme.primary} />
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: theme.text }]}>
-            Estilo de {mimo.name || 'MIMO'}
-          </Text>
-          <View style={[styles.coinsPill, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <Text style={{ fontSize: 15 }}>🪙</Text>
-            <Text style={[styles.coinsText, { color: theme.text }]}>{mimo.coins ?? 50}</Text>
+          <Text style={[styles.title, { color: theme.primary }]}>Tienda</Text>
+          <View style={[styles.coins, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Text style={{ fontSize: 14 }}>🪙</Text>
+            <Text style={[styles.coinsText, { color: theme.text }]}>{coins}</Text>
           </View>
         </View>
 
-        <View style={styles.previewBox}>
-          <MimoAvatar
-            species={mimo.species || 'original'}
-            mood={mimo.mood_state || 'calm'}
-            accessory={mimo.equipped_accessory}
-            styleKey={mimo.style_key || 'classic'}
-            size={150}
-          />
-          <View style={[styles.shadow, { backgroundColor: theme.border }]} />
-        </View>
+        <PetStage
+          petId={species}
+          mood={mimo.mood_state}
+          accessory={previewAcc}
+          decor={previewDecor}
+          styleKey={previewStyle}
+          size={130}
+        />
+        <Text style={[styles.hint, { color: theme.textMuted }]}>
+          Toca un artículo para probárselo a {mimo.name || 'MIMO'} antes de comprarlo.
+        </Text>
 
-        {/* Selector rápido de especie */}
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Especie</Text>
-        <View style={styles.speciesRow}>
-          {SPECIES_OPTIONS.map((opt) => {
-            const active = (mimo.species || 'original') === opt.key;
+        <View style={styles.tabs}>
+          {tabs.map((t) => {
+            const on = tab === t.k;
             return (
               <TouchableOpacity
-                key={opt.key}
-                onPress={() => handleSelectSpecies(opt.key)}
+                key={t.k}
+                onPress={() => changeTab(t.k)}
                 style={[
-                  styles.speciesCard,
-                  {
-                    backgroundColor: active ? theme.cardMint : theme.card,
-                    borderColor: active ? theme.primary : theme.border,
-                  },
+                  styles.tab,
+                  { backgroundColor: on ? theme.primary : 'transparent', borderColor: on ? theme.primary : theme.border },
                 ]}
               >
-                <Text style={[styles.speciesTitle, { color: theme.text }]}>{opt.label}</Text>
-                <Text style={[styles.speciesSub, { color: theme.textMuted }]}>{opt.subtitle}</Text>
+                <Text style={{ color: on ? onPrimary : theme.textMuted, fontWeight: '700', fontSize: 13 }}>{t.l}</Text>
               </TouchableOpacity>
             );
           })}
         </View>
 
-        {/* Estilos de color con monedas */}
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Estilos con monedas</Text>
         <View style={styles.grid}>
-          {STYLE_ITEMS.map((item) => {
-            const isUnlocked = unlockedStyles.includes(item.key);
-            const isEquipped = (mimo.style_key || 'classic') === item.key;
+          {cfg.items.map((it) => {
+            const own = has(it);
+            const isSel = selected === it.id;
             return (
               <TouchableOpacity
-                key={item.key}
-                onPress={() => handleStyleAction(item)}
+                key={it.id}
+                onPress={() => setSelected(isSel ? null : it.id)}
                 style={[
-                  styles.itemCard,
+                  styles.item,
                   {
-                    backgroundColor: isEquipped ? theme.cardMint : theme.card,
-                    borderColor: isEquipped ? theme.primary : theme.border,
+                    backgroundColor: isSel ? theme.selectedBg || theme.card : theme.card,
+                    borderColor: isSel ? theme.primary : own ? success : theme.border,
                   },
                 ]}
               >
-                <Text style={[styles.itemName, { color: theme.text }]}>{item.name}</Text>
-                <Text style={[styles.itemStatus, { color: theme.primaryDark }]}>
-                  {isEquipped ? 'Activo ✓' : isUnlocked ? 'Usar' : `🪙 ${item.cost}`}
+                <Text style={{ fontSize: 30 }}>{it.emoji}</Text>
+                <Text style={[styles.itemLabel, { color: theme.text }]} numberOfLines={2}>{it.label}</Text>
+                <Text style={[styles.itemStatus, { color: own ? success : theme.textMuted }]}>
+                  {own ? 'Tuyo ✓' : `🪙 ${it.cost}`}
                 </Text>
               </TouchableOpacity>
             );
           })}
         </View>
 
-        {/* Accesorios */}
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Accesorios</Text>
-        <View style={styles.grid}>
-          {ACCESSORIES.map((item) => {
-            const isUnlocked = unlockedAccs.includes(item.key);
-            const isEquipped = mimo.equipped_accessory === item.key;
-            return (
-              <TouchableOpacity
-                key={item.key}
-                onPress={() => handleAccessoryAction(item)}
-                style={[
-                  styles.itemCard,
-                  {
-                    backgroundColor: isEquipped ? theme.cardPeach : theme.card,
-                    borderColor: isEquipped ? '#D99B66' : theme.border,
-                  },
-                ]}
-              >
-                <Text style={{ fontSize: 22 }}>{item.icon}</Text>
-                <Text style={[styles.itemName, { color: theme.text }]}>{item.name}</Text>
-                <Text style={[styles.itemStatus, { color: theme.primaryDark }]}>
-                  {isEquipped ? 'Puesto ✓' : isUnlocked ? 'Ponerse' : `🪙 ${item.cost}`}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        <TouchableOpacity
+          onPress={handleBuy}
+          disabled={actionDisabled}
+          style={[styles.mainBtn, { backgroundColor: theme.primary, opacity: actionDisabled ? 0.5 : 1 }]}
+        >
+          {busy ? <ActivityIndicator color={onPrimary} /> : (
+            <Text style={[styles.mainBtnText, { color: onPrimary }]}>{actionLabel}</Text>
+          )}
+        </TouchableOpacity>
+        {selectedItem && !isOwned && notEnough && (
+          <Text style={[styles.hint, { color: theme.textMuted }]}>
+            Te faltan {selectedItem.cost - coins} monedas. Completa hábitos para ganar más.
+          </Text>
+        )}
+
+        <TouchableOpacity
+          onPress={() => navigation.replace('Closet')}
+          style={[styles.shopBtn, { borderColor: theme.primary, backgroundColor: theme.card }]}
+        >
+          <Ionicons name="shirt-outline" size={18} color={theme.primary} />
+          <Text style={{ color: theme.primary, fontWeight: '700' }}>Ir al Closet</Text>
+        </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
@@ -293,41 +173,28 @@ export default function StoreScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scroll: { padding: 20, gap: 14 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  backBtn: { padding: 4 },
-  headerTitle: { fontSize: 20, fontWeight: '800' },
-  coinsPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 18,
-    borderWidth: 1,
+  scroll: { padding: 22, gap: 14, paddingBottom: 40 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { flex: 1, fontSize: 22, fontWeight: '800' },
+  coins: {
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1,
   },
   coinsText: { fontSize: 14, fontWeight: '800' },
-  previewBox: { alignItems: 'center', paddingVertical: 6 },
-  shadow: { width: 84, height: 11, borderRadius: 50, marginTop: 4, opacity: 0.4 },
-  sectionTitle: { fontSize: 15, fontWeight: '800', marginTop: 4 },
-  speciesRow: { flexDirection: 'row', gap: 10 },
-  speciesCard: {
-    flex: 1,
-    padding: 14,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    gap: 3,
+  hint: { fontSize: 12, textAlign: 'center' },
+  tabs: { flexDirection: 'row', gap: 8 },
+  tab: { flex: 1, paddingVertical: 10, borderRadius: 16, borderWidth: 1.5, alignItems: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+  item: {
+    width: '31%', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 4,
+    borderRadius: 16, borderWidth: 1.5, gap: 4,
   },
-  speciesTitle: { fontSize: 15, fontWeight: '800' },
-  speciesSub: { fontSize: 12 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  itemCard: {
-    width: '48%',
-    padding: 14,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    gap: 6,
+  itemLabel: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
+  itemStatus: { fontSize: 12, fontWeight: '600' },
+  mainBtn: { borderRadius: 26, paddingVertical: 14, alignItems: 'center' },
+  mainBtnText: { fontSize: 15, fontWeight: '700' },
+  shopBtn: {
+    flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center',
+    borderRadius: 26, borderWidth: 1.5, paddingVertical: 12, marginTop: 4,
   },
-  itemName: { fontSize: 14, fontWeight: '800' },
-  itemStatus: { fontSize: 13, fontWeight: '700' },
 });

@@ -9,21 +9,37 @@ import { api } from '../services/api';
 import PetAvatar from '../components/PetAvatar';
 import PetPicker from '../components/PetPicker';
 
+export const PET_SPECIES = [
+  { id: 'original', label: 'Original', emoji: '✨' },
+  { id: 'perrito', label: 'Perrito', emoji: '🐶' },
+  { id: 'gatito', label: 'Gatito', emoji: '🐱' },
+  { id: 'tortuga', label: 'Tortuga', emoji: '🐢' },
+  { id: 'panda', label: 'Panda', emoji: '🐼' },
+  { id: 'conejito', label: 'Conejito', emoji: '🐰' },
+];
+
 export default function OnboardingMimoScreen({ navigation }) {
   const { theme, userId, setMimo } = useApp();
-  const [species, setSpecies] = useState('perrito');
+  const [species, setSpecies] = useState('original');
   const [name, setName] = useState('Mimo');
   const [saving, setSaving] = useState(false);
 
   async function handleContinue() {
+    if (saving) return;
+    const effectiveUserId = userId || api.getCurrentUserId?.();
+    if (!effectiveUserId) {
+      Alert.alert('Sesión no encontrada', 'Vuelve a iniciar sesión o entra como invitado.');
+      return;
+    }
+
     const finalName = name.trim() || 'Mimo';
     setSaving(true);
     try {
-      const updated = await api.updateMimo(userId, { name: finalName, species });
+      const updated = await api.updateMimo(effectiveUserId, { name: finalName, species });
       setMimo((prev) => ({ ...prev, ...updated }));
       navigation.navigate('OnboardingHabits');
     } catch (e) {
-      Alert.alert('No se pudo guardar', e.message);
+      Alert.alert('No se pudo guardar', e?.message || 'Error desconocido');
     } finally {
       setSaving(false);
     }
@@ -54,7 +70,7 @@ export default function OnboardingMimoScreen({ navigation }) {
 
           {/* Elección */}
           <Text style={[styles.label, { color: theme.textMuted }]}>Elige a tu compañero</Text>
-          <PetPicker value={species} onChange={setSpecies} />
+          <PetPicker value={species} onChange={setSpecies} options={PET_SPECIES} />
 
           {/* Nombre */}
           <Text style={[styles.label, { color: theme.textMuted, marginTop: 24 }]}>

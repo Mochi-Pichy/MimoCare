@@ -4,12 +4,13 @@ import { PETS } from '../utils/pets';
 import PetAvatar from './PetAvatar';
 import { useApp } from '../context/AppContext';
 
-export default function PetPicker({ value, onChange }) {
+export default function PetPicker({ value, onChange, options }) {
   const { theme } = useApp();
+  const list = Array.isArray(options) && options.length ? options : PETS;
 
   return (
     <View style={styles.grid}>
-      {PETS.map((p) => {
+      {list.map((p) => {
         const selected = value === p.id;
         return (
           <Pressable
