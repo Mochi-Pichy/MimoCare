@@ -1,18 +1,27 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState, useEffect } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, Animated, Alert,
+  View, Text, TouchableOpacity, StyleSheet, ScrollView, Animated, Alert, PanResponder,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { doc, setDoc } from 'firebase/firestore';
+import { db } from '../services/firebase';
 import { useApp } from '../context/AppContext';
-import { api } from '../services/api';
+import { api, getXpRequiredForLevel, saveCache } from '../services/api';
 import PetStage from '../components/PetStage';
 import { getTouchReaction } from '../utils/mimoPhrases';
 import PetSupportBubble from '../components/PetSupportBubble';
 
-const XP_PER_LEVEL = 200;
 const MOOD_EMOJI = { angry: '😡', cry: '😭', sad: '😞', neutral: '😐', happy: '🙂', great: '😄' };
+const SNACKS = [
+  { id: 'apple', emoji: '🍎', label: 'Manzana', xp: 1, coins: 1 },
+  { id: 'carrot', emoji: '🥕', label: 'Zanahoria', xp: 1, coins: 1 },
+  { id: 'cookie', emoji: '🍪', label: 'Galleta', xp: 2, coins: 2 },
+  { id: 'berry', emoji: '🍓', label: 'Fresa', xp: 1, coins: 1 },
+];
+const TOYS = ['⚽', '🪀', '✨', '🎈'];
+
 const pad = (n) => String(n).padStart(2, '0');
 const todayStr = () => {
   const d = new Date();
@@ -27,70 +36,198 @@ export default function HomeScreen({ navigation }) {
   const { theme, userId, mimo, setMimo, mimoQuote, habits, offlineBanner, refreshAll } = useApp();
   const [petMessage, setPetMessage] = useState('');
   const [isPetting, setIsPetting] = useState(false);
-  const [particles, setParticles] = useState([]);
+  const [tempMood, setTempMood] = useState(null);
   const [checkIn, setCheckIn] = useState(null);
+  const [activeMode, setActiveMode] = useState(null); // null | 'feed' | 'play'
+  const [playScore, setPlayScore] = useState(0);
+  const [toyPos, setToyPos] = useState({ left: '42%', top: '20%', emoji: '⚽' });
+  const [fxKey, setFxKey] = useState(0);
+  const [fxMode, setFxMode] = useState('pet');
 
-  const floatAnim = useRef(new Animated.Value(0)).current;
-  const name = mimo.name || 'MIMO';
+  const uid = userId || api.getCurrentUserId?.();
+  const toyBounce = useRef(new Animated.Value(1)).current;
+  const petTimerRef = useRef(null);
+  const lastRubRef = useRef(0);
+  const mimoRef = useRef(mimo);
+  const name = mimo?.name || 'MIMO';
   const success = theme.success || theme.primary;
+
+  useEffect(() => {
+    mimoRef.current = mimo;
+  }, [mimo]);
+
+  useEffect(() => {
+    return () => {
+      if (petTimerRef.current) clearTimeout(petTimerRef.current);
+    };
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      if (!userId) return;
-      refreshAll(userId);
-      api.getCheckIn(userId).then(setCheckIn).catch(() => {});
-    }, [userId])
+      if (!uid) return;
+      refreshAll(uid);
+      api.getCheckIn(uid).then(setCheckIn).catch(() => {});
+    }, [uid, refreshAll])
   );
 
-  function spawnParticles(emojis) {
-    const idBase = Date.now();
-    const pick = () => emojis[Math.floor(Math.random() * emojis.length)];
-    setParticles([
-      { id: `${idBase}-1`, emoji: pick(), left: '18%', top: '45%' },
-      { id: `${idBase}-2`, emoji: pick(), left: '74%', top: '40%' },
-      { id: `${idBase}-3`, emoji: pick(), left: '46%', top: '12%' },
-    ]);
-    floatAnim.setValue(0);
-    Animated.timing(floatAnim, { toValue: 1, duration: 1000, useNativeDriver: true }).start(() =>
-      setParticles([])
-    );
+  function triggerVectorFx(mode = 'pet') {
+    setFxMode(mode);
+    setFxKey((k) => k + 1);
   }
 
-  function react(kind) {
-    let text;
-    let emojis = ['🩷', '✨', '🌸'];
-    if (kind === 'pet') {
-      text = getTouchReaction(name).text;
-    } else if (kind === 'play') {
-      text = `¡${name} quiere jugar contigo!`;
-      emojis = ['⚽', '✨', '🎾'];
-    } else {
-      text = `¡Ñam! ${name} disfrutó la comida`;
-      emojis = ['🍎', '🥕', '✨'];
-    }
+  function startReactionMoment({ mood = 'happy', duration = 1250, fx = 'pet' }) {
     setIsPetting(true);
+    setTempMood(mood);
+    triggerVectorFx(fx);
+    if (petTimerRef.current) clearTimeout(petTimerRef.current);
+    petTimerRef.current = setTimeout(() => {
+      setIsPetting(false);
+      setTempMood(null);
+    }, duration);
+  }
+
+  async function persistMimoRewardToFirestore(updatedMimo) {
+    if (!uid || !updatedMimo) return;
+    try {
+      await setDoc(
+        doc(db, 'users', uid),
+        {
+          mimo: {
+            level: updatedMimo.level,
+            xp: updatedMimo.xp,
+            coins: updatedMimo.coins,
+            mood_state: updatedMimo.mood_state,
+          },
+          coins: updatedMimo.coins,
+        },
+        { merge: true }
+      );
+    } catch (_) {}
+  }
+
+  function grantGentleReward({ xp = 1, coins = 0, nextMoodState }) {
+    const base = mimoRef.current || mimo || {};
+    let level = Math.max(1, base.level || 1);
+    let currentXp = Math.max(0, base.xp || 0) + Math.max(0, xp);
+
+    while (currentXp >= getXpRequiredForLevel(level)) {
+      currentXp -= getXpRequiredForLevel(level);
+      level += 1;
+    }
+
+    const updated = {
+      ...base,
+      level,
+      xp: currentXp,
+      coins: (base.coins ?? 0) + coins,
+      mood_state: nextMoodState || base.mood_state || 'happy',
+    };
+
+    mimoRef.current = updated;
+    setMimo(updated);
+    saveCache({ mimo: updated });
+    persistMimoRewardToFirestore(updated);
+  }
+
+  function triggerPetReaction(fromRub = false) {
+    const now = Date.now();
+    if (fromRub && now - lastRubRef.current < 450) return;
+    lastRubRef.current = now;
+
+    const text = getTouchReaction(name).text;
     setPetMessage(text);
-    spawnParticles(emojis);
-    setTimeout(() => setIsPetting(false), 1500);
+    startReactionMoment({ mood: 'happy', duration: 1200, fx: 'pet' });
+  }
+
+  const petPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6,
+      onPanResponderMove: () => {
+        triggerPetReaction(true);
+      },
+    })
+  ).current;
+
+  function handleActionPress(kind) {
+    if (kind === 'pet') {
+      setActiveMode(null);
+      triggerPetReaction(false);
+    } else if (kind === 'feed') {
+      setActiveMode((prev) => (prev === 'feed' ? null : 'feed'));
+      setPetMessage(`¿Qué se le antoja hoy a ${name}?`);
+    } else if (kind === 'play') {
+      const nextPlay = activeMode !== 'play';
+      setActiveMode(nextPlay ? 'play' : null);
+      if (nextPlay) {
+        setPlayScore(0);
+        setToyPos({
+          left: '44%',
+          top: '18%',
+          emoji: TOYS[Math.floor(Math.random() * TOYS.length)],
+        });
+        setPetMessage(`¡Toca el juguete para jugar con ${name}!`);
+        startReactionMoment({ mood: 'happy', duration: 1300, fx: 'play' });
+      }
+    }
+  }
+
+  function handleFeedSnack(snack) {
+    setPetMessage(
+      `¡Ñam! A ${name} le encantó la ${snack.label.toLowerCase()}${snack.coins ? ` (+🪙 ${snack.coins})` : ''}.`
+    );
+    grantGentleReward({ xp: snack.xp, coins: snack.coins || 0, nextMoodState: 'happy' });
+    startReactionMoment({ mood: 'great', duration: 1350, fx: 'pet' });
+  }
+
+  function handleTapToy() {
+    const nextScore = playScore + 1;
+    setPlayScore(nextScore);
+    const leftPct = `${15 + Math.floor(Math.random() * 62)}%`;
+    const topPct = `${12 + Math.floor(Math.random() * 52)}%`;
+    const nextEmoji = TOYS[nextScore % TOYS.length];
+    const earnedCoins = nextScore % 4 === 0 ? 1 : 0;
+
+    setToyPos({ left: leftPct, top: topPct, emoji: nextEmoji });
+    setPetMessage(
+      earnedCoins
+        ? `¡Qué buen rebote! (${nextScore} toques · +🪙 1)`
+        : `¡Qué buen rebote! (${nextScore} toque${nextScore === 1 ? '' : 's'})`
+    );
+
+    toyBounce.setValue(0.75);
+    Animated.spring(toyBounce, { toValue: 1.15, friction: 4, tension: 160, useNativeDriver: true }).start();
+
+    if (nextScore % 5 === 0 || earnedCoins > 0) {
+      grantGentleReward({
+        xp: nextScore % 5 === 0 ? 1 : 0,
+        coins: earnedCoins,
+        nextMoodState: 'happy',
+      });
+    }
+    startReactionMoment({ mood: nextScore % 2 === 0 ? 'great' : 'happy', duration: 1150, fx: 'play' });
   }
 
   async function quickComplete(habit) {
+    if (!uid) return;
     try {
-      const res = await api.logHabit(userId, habit.id, 'completed');
-      if (res?.mimo) setMimo(res.mimo);
-      refreshAll(userId);
+      const res = await api.logHabit(uid, habit.id, 'completed');
+      if (res?.mimo) setMimo((prev) => ({ ...prev, ...res.mimo }));
+      await refreshAll(uid);
     } catch (e) {
-      Alert.alert('No se pudo guardar', e.message);
+      Alert.alert('No se pudo guardar', e?.message || 'Intenta de nuevo.');
     }
   }
 
-  const completedToday = habits.filter((h) => h.status === 'completed').length;
-  const habitsPct = habits.length ? (completedToday / habits.length) * 100 : 0;
-  const pending = habits.filter((h) => h.status === 'pending');
-  const xpPct = Math.min(100, ((mimo.xp || 0) / XP_PER_LEVEL) * 100);
+  const completedToday = (habits || []).filter((h) => h.status === 'completed').length;
+  const habitsPct = habits?.length ? (completedToday / habits.length) * 100 : 0;
+  const pending = (habits || []).filter((h) => h.status === 'pending');
 
-  const particleTranslateY = floatAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -34] });
-  const particleOpacity = floatAnim.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 0.85, 0] });
+  const currentLevel = Math.max(1, mimo?.level || 1);
+  const neededXp = getXpRequiredForLevel(currentLevel);
+  const currentXp = Math.min(neededXp, Math.max(0, mimo?.xp || 0));
+  const xpPct = Math.min(100, (currentXp / neededXp) * 100);
+  const displayedMood = tempMood || mimo?.mood_state;
 
   const actions = [
     { key: 'play', label: 'Jugar', icon: 'football-outline' },
@@ -118,39 +255,48 @@ export default function HomeScreen({ navigation }) {
             onPress={() => navigation.navigate('Store')}
           >
             <Text style={{ fontSize: 16 }}>🪙</Text>
-            <Text style={[styles.coinsText, { color: theme.text }]}>{mimo.coins ?? 50}</Text>
+            <Text style={[styles.coinsText, { color: theme.text }]}>{mimo?.coins ?? 50}</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Mascota */}
-        <TouchableOpacity activeOpacity={0.95} onPress={() => react('pet')}>
-          <PetStage
-            petId={mimo.species}
-            mood={mimo.mood_state}
-            accessory={mimo.equipped_accessory}
-            decor={mimo.equipped_decor}
-            isPetting={isPetting}
-            size={170}
-            styleKey={mimo.style_key || 'classic'}
-          >
-            {particles.map((p) => (
-              <Animated.Text
-                key={p.id}
-                style={[
-                  styles.particle,
-                  {
-                    left: p.left,
-                    top: p.top,
-                    opacity: particleOpacity,
-                    transform: [{ translateY: particleTranslateY }],
-                  },
-                ]}
-              >
-                {p.emoji}
-              </Animated.Text>
-            ))}
-          </PetStage>
-        </TouchableOpacity>
+        {/* Mascota interactiva */}
+        <View {...petPanResponder.panHandlers} style={styles.stageWrapper}>
+          <TouchableOpacity activeOpacity={0.95} onPress={() => triggerPetReaction(false)}>
+            <PetStage
+              petId={mimo?.species}
+              mood={displayedMood}
+              accessory={mimo?.equipped_accessory}
+              decor={mimo?.equipped_decor}
+              isPetting={isPetting}
+              reactionKey={fxKey}
+              reactionMode={fxMode}
+              size={170}
+              styleKey={mimo?.style_key || 'classic'}
+            >
+              {activeMode === 'play' && (
+                <Animated.View
+                  style={[
+                    styles.toyFloating,
+                    {
+                      left: toyPos.left,
+                      top: toyPos.top,
+                      transform: [{ scale: toyBounce }],
+                    },
+                  ]}
+                >
+                  <TouchableOpacity onPress={handleTapToy} hitSlop={12}>
+                    <Text style={{ fontSize: 32 }}>{toyPos.emoji}</Text>
+                  </TouchableOpacity>
+                </Animated.View>
+              )}
+            </PetStage>
+          </TouchableOpacity>
+          <Text style={[styles.rubHint, { color: theme.textMuted }]}>
+            {activeMode === 'play'
+              ? `Jugando · Puntos: ${playScore}`
+              : 'Toca o desliza sobre la mascota para acariciar'}
+          </Text>
+        </View>
 
         {/* Burbuja de apoyo */}
         <PetSupportBubble
@@ -162,26 +308,62 @@ export default function HomeScreen({ navigation }) {
 
         {/* Nivel */}
         <View style={styles.levelRow}>
-          <Text style={[styles.levelText, { color: theme.primaryDark }]}>Nivel {mimo.level || 1}</Text>
+          <Text style={[styles.levelText, { color: theme.primaryDark }]}>Nivel {currentLevel}</Text>
           <View style={[styles.track, { backgroundColor: theme.border }]}>
             <View style={[styles.fill, { width: `${Math.max(6, xpPct)}%`, backgroundColor: theme.primary }]} />
           </View>
           <Text style={[styles.xpText, { color: theme.textMuted }]}>
-            {mimo.xp || 0}/{XP_PER_LEVEL}
+            {currentXp}/{neededXp}
           </Text>
         </View>
 
         {/* Acciones */}
         <View style={styles.actionsRow}>
-          {actions.map((a) => (
-            <TouchableOpacity key={a.key} onPress={() => react(a.key)} style={styles.actionItem}>
-              <View style={[styles.actionCircle, { backgroundColor: theme.card, borderColor: theme.primary }]}>
-                <Ionicons name={a.icon} size={22} color={theme.primary} />
-              </View>
-              <Text style={[styles.actionLabel, { color: theme.primary }]}>{a.label}</Text>
-            </TouchableOpacity>
-          ))}
+          {actions.map((a) => {
+            const isSelected = activeMode === a.key;
+            return (
+              <TouchableOpacity key={a.key} onPress={() => handleActionPress(a.key)} style={styles.actionItem}>
+                <View
+                  style={[
+                    styles.actionCircle,
+                    {
+                      backgroundColor: isSelected ? theme.primary : theme.card,
+                      borderColor: theme.primary,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={a.icon}
+                    size={22}
+                    color={isSelected ? (theme.onPrimary || '#fff') : theme.primary}
+                  />
+                </View>
+                <Text style={[styles.actionLabel, { color: theme.primary }]}>{a.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
+
+        {/* Bandeja rápida de snacks al elegir Alimentar */}
+        {activeMode === 'feed' && (
+          <View style={[styles.snackTray, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Text style={[styles.snackTitle, { color: theme.textMuted }]}>
+              Elige algo rico para {name}:
+            </Text>
+            <View style={styles.snackRow}>
+              {SNACKS.map((s) => (
+                <TouchableOpacity
+                  key={s.id}
+                  onPress={() => handleFeedSnack(s)}
+                  style={[styles.snackBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
+                >
+                  <Text style={{ fontSize: 26 }}>{s.emoji}</Text>
+                  <Text style={[styles.snackLabel, { color: theme.text }]}>{s.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
 
         {/* Hoy */}
         <Text style={[styles.sectionTitle, { color: theme.text }]}>Hoy</Text>
@@ -212,7 +394,7 @@ export default function HomeScreen({ navigation }) {
           >
             <Ionicons name="checkmark-done-outline" size={26} color={theme.primary} />
             <Text style={[styles.tileTitle, { color: theme.text }]}>
-              {completedToday} de {habits.length}
+              {completedToday} de {habits?.length || 0}
             </Text>
             <Text style={[styles.tileSub, { color: theme.textMuted }]}>hábitos de hoy</Text>
             <View style={[styles.track, { backgroundColor: theme.border, flex: 0, width: '100%', height: 6 }]}>
@@ -231,7 +413,7 @@ export default function HomeScreen({ navigation }) {
 
         {pending.length === 0 ? (
           <Text style={[styles.empty, { color: theme.textMuted }]}>
-            {habits.length ? '¡Todo listo por hoy! 🎉' : 'Aún no tienes hábitos. Agrega uno en la pestaña Hábitos.'}
+            {habits?.length ? '¡Todo listo por hoy! 🎉' : 'Aún no tienes hábitos. Agrega uno en la pestaña Hábitos.'}
           </Text>
         ) : (
           pending.slice(0, 3).map((h) => (
@@ -284,7 +466,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1,
   },
   coinsText: { fontSize: 15, fontWeight: '800' },
-  particle: { position: 'absolute', fontSize: 22, zIndex: 10 },
+  stageWrapper: { alignItems: 'center', gap: 4 },
+  rubHint: { fontSize: 11.5, fontStyle: 'italic' },
+  toyFloating: { position: 'absolute', zIndex: 15 },
   levelRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   levelText: { fontSize: 14, fontWeight: '800' },
   track: { flex: 1, height: 10, borderRadius: 10, overflow: 'hidden' },
@@ -297,6 +481,14 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   actionLabel: { fontSize: 12, fontWeight: '700' },
+  snackTray: { borderRadius: 18, borderWidth: 1.5, padding: 12, gap: 8 },
+  snackTitle: { fontSize: 12.5, fontWeight: '700' },
+  snackRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  snackBtn: {
+    flex: 1, alignItems: 'center', paddingVertical: 10, paddingHorizontal: 4,
+    borderRadius: 14, borderWidth: 1, gap: 4,
+  },
+  snackLabel: { fontSize: 11.5, fontWeight: '700' },
   sectionTitle: { fontSize: 16, fontWeight: '800', marginTop: 4 },
   sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   tilesRow: { flexDirection: 'row', gap: 12 },

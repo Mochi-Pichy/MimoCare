@@ -6,8 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { updateDoc } from 'firebase/firestore';
-import { doc } from 'firebase/firestore';
+import { updateDoc, doc } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
@@ -28,6 +27,12 @@ export default function SettingsScreen({ navigation }) {
   const [editName, setEditName] = useState('');
   const [editAvatar, setEditAvatar] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
+
+  // Estado para modal de vincular correo en modo invitado
+  const [linkModalVisible, setLinkModalVisible] = useState(false);
+  const [linkEmail, setLinkEmail] = useState('');
+  const [linkPassword, setLinkPassword] = useState('');
+  const [linkingAccount, setLinkingAccount] = useState(false);
 
   const onPrimary = theme.onPrimary || '#fff';
 
@@ -53,6 +58,12 @@ export default function SettingsScreen({ navigation }) {
     setEditModalVisible(true);
   }
 
+  function openLinkModal() {
+    setLinkEmail('');
+    setLinkPassword('');
+    setLinkModalVisible(true);
+  }
+
   async function handleSaveProfile() {
     const uid = userId || api.getCurrentUserId?.();
     if (!uid) return;
@@ -76,14 +87,52 @@ export default function SettingsScreen({ navigation }) {
     }
   }
 
+  async function handleLinkAccount() {
+    if (linkingAccount) return;
+    setLinkingAccount(true);
+    try {
+      const res = await api.linkAccount(linkEmail, linkPassword, profile.name);
+      setProfile((prev) => ({
+        ...prev,
+        email: res.email,
+        isGuest: false,
+      }));
+      setLinkModalVisible(false);
+      Alert.alert(
+        '¡Cuenta vinculada!',
+        'Tu correo y contraseña ya están ligados a tu progreso actual.'
+      );
+    } catch (e) {
+      Alert.alert('No se pudo vincular', e?.message || 'Intenta de nuevo.');
+    } finally {
+      setLinkingAccount(false);
+    }
+  }
+
   async function goToAuth() {
     await resetSessionState(null);
     (navigation.getParent() || navigation).reset({ index: 0, routes: [{ name: 'Auth' }] });
   }
 
-  async function handleLogout() {
+  async function performLogout() {
     try { await api.logout(); } catch (_) {}
     await goToAuth();
+  }
+
+  function handleLogout() {
+    if (profile.isGuest) {
+      Alert.alert(
+        'Estás en modo invitado',
+        'Si cierras sesión sin vincular un correo, perderás el acceso a tu progreso actual.',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Vincular correo', onPress: openLinkModal },
+          { text: 'Salir de todas formas', style: 'destructive', onPress: performLogout },
+        ]
+      );
+      return;
+    }
+    performLogout();
   }
 
   async function handleExport() {
@@ -168,6 +217,24 @@ export default function SettingsScreen({ navigation }) {
           <Ionicons name="create-outline" size={20} color={theme.primary} />
         </TouchableOpacity>
 
+        {/* Aviso y botón para vincular correo si es invitado */}
+        {profile.isGuest && (
+          <View style={[styles.guestBanner, { backgroundColor: theme.card, borderColor: theme.primary }]}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.guestTitle, { color: theme.text }]}>Guarda tu progreso</Text>
+              <Text style={[styles.guestSub, { color: theme.textMuted }]}>
+                Vincula un correo y contraseña (mín. 8 caracteres) para no perder tu mascota ni hábitos.
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={openLinkModal}
+              style={[styles.guestBtn, { backgroundColor: theme.primary }]}
+            >
+              <Text style={{ color: onPrimary, fontWeight: '700', fontSize: 13 }}>Vincular</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Bienestar y resúmenes */}
         <Text style={[styles.section, { color: theme.text }]}>Seguimiento y bienestar</Text>
         <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -229,6 +296,72 @@ export default function SettingsScreen({ navigation }) {
           <Text style={{ color: theme.text, fontWeight: '700' }}>Cerrar sesión</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      {/* Modal para vincular correo y contraseña */}
+      <Modal
+        visible={linkModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLinkModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>Vincular correo</Text>
+            <Text style={[styles.guestSub, { color: theme.textMuted, marginBottom: 4 }]}>
+              Conserva tu mascota, monedas y hábitos en esta cuenta.
+            </Text>
+
+            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Correo electrónico</Text>
+            <TextInput
+              value={linkEmail}
+              onChangeText={setLinkEmail}
+              placeholder="correo@ejemplo.com"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              style={[
+                styles.modalInput,
+                { backgroundColor: theme.bg, color: theme.text, borderColor: theme.border },
+              ]}
+            />
+
+            <Text style={[styles.modalLabel, { color: theme.textMuted, marginTop: 10 }]}>
+              Contraseña (mínimo 8 caracteres)
+            </Text>
+            <TextInput
+              value={linkPassword}
+              onChangeText={setLinkPassword}
+              placeholder="••••••••"
+              placeholderTextColor={theme.textMuted}
+              secureTextEntry
+              style={[
+                styles.modalInput,
+                { backgroundColor: theme.bg, color: theme.text, borderColor: theme.border },
+              ]}
+            />
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                onPress={() => setLinkModalVisible(false)}
+                style={[styles.modalBtn, { borderColor: theme.border, borderWidth: 1.5 }]}
+              >
+                <Text style={{ color: theme.text, fontWeight: '700' }}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleLinkAccount}
+                disabled={linkingAccount}
+                style={[styles.modalBtn, { backgroundColor: theme.primary, opacity: linkingAccount ? 0.7 : 1 }]}
+              >
+                {linkingAccount ? (
+                  <ActivityIndicator color={onPrimary} />
+                ) : (
+                  <Text style={{ color: onPrimary, fontWeight: '700' }}>Vincular</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Modal para editar nombre y foto/avatar */}
       <Modal
@@ -325,6 +458,13 @@ const styles = StyleSheet.create({
   avatarText: { fontSize: 22, fontWeight: '800' },
   name: { fontSize: 17, fontWeight: '800' },
   email: { fontSize: 13, marginTop: 2 },
+  guestBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    borderRadius: 18, borderWidth: 1.5, padding: 14,
+  },
+  guestTitle: { fontSize: 14, fontWeight: '800' },
+  guestSub: { fontSize: 12, lineHeight: 16 },
+  guestBtn: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 16 },
   section: { fontSize: 15, fontWeight: '700', marginTop: 6 },
   card: { borderRadius: 18, borderWidth: 1.5, padding: 14, gap: 14 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },

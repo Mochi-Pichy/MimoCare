@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, Animated, Easing } from 'react-native';
 import { getPet, PETS } from '../utils/pets';
-import { getAccessory, NATIVE_ORIGINAL_ACCESSORIES } from '../utils/catalog';
+import { NATIVE_ORIGINAL_ACCESSORIES } from '../utils/catalog';
 import { useApp } from '../context/AppContext';
 import MimoAvatar from './MimoAvatar';
+
+const SVG_SPECIES = ['original', 'gatito', 'perrito', 'tortuga', 'conejito', 'panda'];
 
 export default function PetAvatar({
   petId,
@@ -52,36 +54,20 @@ export default function PetAvatar({
     ]).start();
   }, [isPetting, wiggle]);
 
-  const fallbackPet = PETS?.[0] || { id: 'original', label: 'Original', emoji: '✨' };
+  const fallbackPet = PETS?.[0] || { id: 'original', label: 'Criatura Mimo', emoji: '🌱' };
   const pet = getPet(petId) || fallbackPet;
-  const isOriginal = pet.id === 'original';
-  const acc = getAccessory(accessory);
-  const nativeAcc = isOriginal && NATIVE_ORIGINAL_ACCESSORIES.includes(accessory);
+  const nativeAcc = NATIVE_ORIGINAL_ACCESSORIES.includes(accessory);
 
-  const badge =
-    acc && !nativeAcc ? (
-      <Text style={{ position: 'absolute', top: size * 0.02, right: size * 0.02, fontSize: size * 0.26 }}>
-        {acc.emoji}
-      </Text>
-    ) : null;
-
-  if (isOriginal) {
-    const avatar = (
+  if (SVG_SPECIES.includes(pet.id)) {
+    return (
       <MimoAvatar
-        species="original"
+        species={pet.id}
         mood={mood}
         accessory={nativeAcc ? accessory : null}
         styleKey={styleKey}
         isPetting={isPetting}
         size={size}
       />
-    );
-    if (!badge) return avatar;
-    return (
-      <View style={{ width: size, height: size }}>
-        {avatar}
-        {badge}
-      </View>
     );
   }
 
@@ -99,6 +85,7 @@ export default function PetAvatar({
         backgroundColor: circle ? (theme.accentLilac || theme.card) : 'transparent',
         alignItems: 'center',
         justifyContent: 'center',
+        overflow: 'hidden',
       }}
     >
       {pet.image ? (
@@ -114,7 +101,6 @@ export default function PetAvatar({
       ) : (
         <Text style={{ fontSize: size * 0.5 }}>{pet.emoji || '✨'}</Text>
       )}
-      {badge}
     </View>
   );
 }

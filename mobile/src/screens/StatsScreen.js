@@ -23,21 +23,27 @@ export default function StatsScreen() {
   const [offset, setOffset] = useState(0);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
-  const onPrimary = theme.onPrimary || '#fff';
 
-  const load = useCallback(() => {
-    if (!userId) return;
-    setLoading(true);
-    api.getReport(userId, { period, offset })
-      .then(setReport)
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [userId, period, offset]);
+  const uid = userId || api.getCurrentUserId?.();
+  const onPrimary = theme.onPrimary || '#fff';
 
   useFocusEffect(
     useCallback(() => {
-      load();
-    }, [load])
+      if (!uid) return undefined;
+      let active = true;
+      setLoading(true);
+      api.getReport(uid, { period, offset })
+        .then((data) => {
+          if (active) setReport(data);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }, [uid, period, offset])
   );
 
   function changePeriod(p) {
@@ -96,7 +102,7 @@ export default function StatsScreen() {
                 </Text>
               </View>
               <View style={styles.barsRow}>
-                {report.bars.map((b, i) => {
+                {(report.bars || []).map((b, i) => {
                   const h = b.future ? 6 : Math.max(6, b.pct);
                   return (
                     <View key={i} style={styles.barCol}>
@@ -132,7 +138,7 @@ export default function StatsScreen() {
               {MOODS.map((m) => (
                 <View key={m.key} style={styles.moodCol}>
                   <Text style={{ fontSize: 26 }}>{m.emoji}</Text>
-                  <Text style={[styles.moodCount, { color: theme.text }]}>{report.moods[m.key] || 0}</Text>
+                  <Text style={[styles.moodCount, { color: theme.text }]}>{report.moods?.[m.key] || 0}</Text>
                 </View>
               ))}
             </View>

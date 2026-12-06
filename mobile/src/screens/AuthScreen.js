@@ -43,10 +43,10 @@ export default function AuthScreen({ navigation }) {
       Alert.alert('Correo no válido', 'Escribe un correo como prueba@correo.com');
       return;
     }
-    if (password.length < 6) {
+    if (password.length < 8) {
       Alert.alert(
         'Contraseña corta',
-        'Firebase requiere al menos 6 caracteres.'
+        'Firebase requiere al menos 8 caracteres.'
       );
       return;
     }
@@ -165,7 +165,7 @@ export default function AuthScreen({ navigation }) {
             >
               <TextInput
                 style={[styles.passInput, { color: theme.text }]}
-                placeholder="Contraseña (mín. 6 caracteres)"
+                placeholder="Contraseña (mín. 8 caracteres)"
                 placeholderTextColor={theme.textMuted}
                 secureTextEntry={!showPass}
                 value={password}

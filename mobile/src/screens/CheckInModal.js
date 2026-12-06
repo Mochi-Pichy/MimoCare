@@ -38,32 +38,25 @@ export default function CheckInModal({ navigation }) {
   const [saving, setSaving] = useState(false);
   const [phrase, setPhrase] = useState('');
   const [showHelp, setShowHelp] = useState(false);
+  const [editing, setEditing] = useState(false);
 
-    const [editing, setEditing] = useState(false);
+  const uid = userId || api.getCurrentUserId?.();
+  const onPrimary = theme.onPrimary || '#fff';
+  const name = mimo?.name || 'MIMO';
 
-  // Si ya hiciste el check-in hoy, carga tus respuestas para modificarlas
   useEffect(() => {
-    if (!userId) return;
-    api.getCheckIn(userId)
+    if (!uid) return;
+    api.getCheckIn(uid)
       .then((c) => {
         if (!c) return;
-        setMood(c.mood);
-        setEnergy(c.energy);
-        setFeelings(c.feelings || []);
+        setMood(c.mood || null);
+        setEnergy(c.energy ?? null);
+        setFeelings(Array.isArray(c.feelings) ? c.feelings : []);
         setNote(c.note || '');
         setEditing(true);
       })
       .catch(() => {});
-  }, [userId]);
-
-  const onPrimary = theme.onPrimary || '#fff';
-  <Text style={[styles.heading, { color: theme.primary }]}>¿Cómo te sientes hoy?</Text>
-  {editing && (
-  <Text style={[styles.note, { color: theme.success || theme.primary }]}>
-    Ya hiciste tu check-in de hoy ✓ Puedes modificarlo.
-  </Text>
-)}
-  const name = mimo.name || 'MIMO';
+  }, [uid]);
 
   function toggleFeeling(f) {
     setFeelings((prev) => (prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f]));
@@ -71,13 +64,17 @@ export default function CheckInModal({ navigation }) {
 
   async function handleSave() {
     if (saving) return;
+    if (!uid) {
+      Alert.alert('Sesión no encontrada', 'Vuelve a iniciar sesión para guardar tu check-in.');
+      return;
+    }
     if (!mood || !energy) {
       Alert.alert('Falta un poco', 'Elige cómo te sientes y tu nivel de energía.');
       return;
     }
     setSaving(true);
 
-    const moodObj = MOODS.find((m) => m.key === mood);
+    const moodObj = MOODS.find((m) => m.key === mood) || MOODS[3];
     const text = buildCheckInPhrase({
       mood: moodObj.label,
       intensity: energy === 1 ? 1 : energy === 2 ? 3 : 5,
@@ -86,22 +83,22 @@ export default function CheckInModal({ navigation }) {
     });
 
     try {
-      const res = await api.checkIn(userId, {
+      const res = await api.checkIn(uid, {
         mood,
         score: moodObj.score,
         energy,
         feelings,
         note: note.trim(),
       });
-      if (res?.mimo) setMimo(res.mimo);
+      if (res?.mimo) setMimo((prev) => ({ ...prev, ...res.mimo }));
       setPhrase(text);
       setMimoQuote(text);
-      saveCache({ mimoQuote: text });
+      await saveCache({ mimoQuote: text });
       setShowHelp(res?.showHelpLines === true || moodObj.score <= 2);
-      refreshAll(userId);
+      await refreshAll(uid);
       setStep('result');
     } catch (e) {
-      Alert.alert('No se pudo guardar', e.message);
+      Alert.alert('No se pudo guardar', e?.message || 'Intenta de nuevo.');
     } finally {
       setSaving(false);
     }
@@ -120,8 +117,8 @@ export default function CheckInModal({ navigation }) {
 
   // ---------------- Resultado ----------------
   if (step === 'result') {
-    const moodObj = MOODS.find((m) => m.key === mood);
-    const energyObj = ENERGY.find((e) => e.level === energy);
+    const moodObj = MOODS.find((m) => m.key === mood) || MOODS[3];
+    const energyObj = ENERGY.find((e) => e.level === energy) || ENERGY[1];
     const gentle = moodObj.score <= 3 || energy === 1;
 
     return (
@@ -134,7 +131,13 @@ export default function CheckInModal({ navigation }) {
           <Text style={[styles.heading, { color: theme.text }]}>Gracias por contarlo</Text>
 
           <View style={[styles.card, styles.phraseCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <PetAvatar petId={mimo.species} mood={mimo.mood_state} size={56} />
+            <PetAvatar
+              petId={mimo?.species}
+              mood={mimo?.mood_state}
+              accessory={mimo?.equipped_accessory}
+              styleKey={mimo?.style_key || 'classic'}
+              size={56}
+            />
             <View style={{ flex: 1 }}>
               <Text style={[styles.cardLabel, { color: theme.textMuted }]}>{name} te dice</Text>
               <Text style={[styles.phrase, { color: theme.text }]}>“{phrase}”</Text>
@@ -149,7 +152,7 @@ export default function CheckInModal({ navigation }) {
             <Ionicons name={energyObj.icon} size={44} color={energyObj.color} />
           </View>
 
-          <BreathingCard petId={mimo.species} mood="calm" />
+          <BreathingCard petId={mimo?.species} mood="calm" />
 
           <Text style={[styles.note, { color: theme.textMuted }]}>
             Si te incomoda, regresa a tu respiración normal.
@@ -184,6 +187,11 @@ export default function CheckInModal({ navigation }) {
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={[styles.title, { color: theme.primary }]}>Check-In</Text>
           <Text style={[styles.heading, { color: theme.primary }]}>¿Cómo te sientes hoy?</Text>
+          {editing && (
+            <Text style={[styles.editingBadge, { color: theme.success || theme.primary }]}>
+              Ya hiciste tu check-in de hoy ✓ Puedes modificarlo.
+            </Text>
+          )}
 
           {/* Ánimo */}
           <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -275,7 +283,7 @@ export default function CheckInModal({ navigation }) {
             {saving ? (
               <ActivityIndicator color={onPrimary} />
             ) : (
-             <Text style={[styles.saveText, { color: onPrimary }]}>{editing ? 'Actualizar' : 'Guardar'}</Text>
+              <Text style={[styles.saveText, { color: onPrimary }]}>{editing ? 'Actualizar' : 'Guardar'}</Text>
             )}
           </TouchableOpacity>
 
@@ -293,6 +301,7 @@ const styles = StyleSheet.create({
   content: { padding: 22, gap: 12, paddingBottom: 40 },
   title: { fontSize: 22, fontWeight: '800' },
   heading: { fontSize: 20, fontWeight: '700' },
+  editingBadge: { fontSize: 12.5, fontWeight: '700' },
   card: { borderRadius: 18, borderWidth: 1.5, padding: 14, gap: 10 },
   cardLabel: { fontSize: 13, fontWeight: '700' },
   moodRow: { flexDirection: 'row', justifyContent: 'space-between' },

@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, Modal, Alert,
+  View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -28,35 +28,34 @@ export default function HabitsScreen({ navigation }) {
   });
   const [list, setList] = useState([]);
   const [modalVisible, setModalVisible] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const [newSubtitle, setNewSubtitle] = useState('');
 
+  const uid = userId || api.getCurrentUserId?.();
   const isToday = selected === todayStr;
   const success = theme.success || theme.primary;
 
-  // Carga los hábitos del día seleccionado
   useFocusEffect(
     useCallback(() => {
-      if (!userId) return undefined;
+      if (!uid) return undefined;
       let alive = true;
-      api.getHabits(userId, selected)
-        .then((data) => { if (alive) setList(data); })
+      api.getHabits(uid, selected)
+        .then((data) => { if (alive) setList(data || []); })
         .catch(() => {});
       return () => { alive = false; };
-    }, [userId, selected])
+    }, [uid, selected])
   );
 
   async function reload() {
+    if (!uid) return;
     try {
-      setList(await api.getHabits(userId, selected));
+      const data = await api.getHabits(uid, selected);
+      setList(data || []);
     } catch (_) {}
   }
 
-  // ---------- Calendario ----------
   const weeks = useMemo(() => {
     const y = viewMonth.getFullYear();
     const m = viewMonth.getMonth();
-    const offset = (new Date(y, m, 1).getDay() + 6) % 7; // semana inicia en lunes
+    const offset = (new Date(y, m, 1).getDay() + 6) % 7;
     const total = new Date(y, m + 1, 0).getDate();
     const cells = Array(offset).fill(null);
     for (let d = 1; d <= total; d++) cells.push(new Date(y, m, d));
@@ -76,25 +75,24 @@ export default function HabitsScreen({ navigation }) {
 
   const [sy, sm, sd] = selected.split('-').map(Number);
   const selectedLabel = `${sd} de ${MONTHS[sm - 1].toLowerCase()}`;
-
-  // ---------- Acciones ----------
   const completedCount = list.filter((h) => h.status === 'completed').length;
 
   async function setStatus(habit, status) {
+    if (!uid) return;
     const prev = list;
-  const next = list.map((h) =>
-    h.id === habit.id ? { ...h, status, value: status === 'completed' ? h.goal : 0 } : h
-  );
+    const next = list.map((h) =>
+      h.id === habit.id ? { ...h, status, value: status === 'completed' ? h.goal : 0 } : h
+    );
     setList(next);
     try {
-      const res = await api.logHabit(userId, habit.id, status, selected);
-      if (res?.mimo) setMimo(res.mimo);
+      const res = await api.logHabit(uid, habit.id, status, selected);
+      if (res?.mimo) setMimo((m) => ({ ...m, ...res.mimo }));
       setHabits(next);
       saveCache({ habits: next });
-      refreshAll(userId);
+      await refreshAll?.(uid);
     } catch (e) {
       setList(prev);
-      Alert.alert('No se pudo guardar', e.message);
+      Alert.alert('No se pudo guardar', e?.message || 'Intenta de nuevo.');
     }
   }
 
@@ -104,6 +102,7 @@ export default function HabitsScreen({ navigation }) {
   }
 
   async function toggleFreeDay() {
+    if (!uid) return;
     const active = list.some((h) => h.status === 'skipped');
     const from = active ? 'skipped' : 'pending';
     const to = active ? 'pending' : 'skipped';
@@ -114,30 +113,32 @@ export default function HabitsScreen({ navigation }) {
     const next = list.map((h) => (h.status === from ? { ...h, status: to } : h));
     setList(next);
     try {
-      await Promise.all(targets.map((h) => api.logHabit(userId, h.id, to, selected)));
+      await Promise.all(targets.map((h) => api.logHabit(uid, h.id, to, selected)));
       setHabits(next);
       saveCache({ habits: next });
-      refreshAll(userId);
+      await refreshAll?.(uid);
     } catch (e) {
       setList(prev);
-      Alert.alert('No se pudo guardar', e.message);
+      Alert.alert('No se pudo guardar', e?.message || 'Intenta de nuevo.');
     }
   }
 
-   async function handleAddHabit(item) {
+  async function handleAddHabit(item) {
+    if (!uid) return false;
     try {
-      await api.createHabits(userId, [item]);
+      await api.createHabits(uid, [item]);
       await reload();
-      refreshAll(userId);
+      await refreshAll?.(uid);
       setModalVisible(false);
       return true;
     } catch (e) {
-      Alert.alert('No se pudo guardar', e.message);
+      Alert.alert('No se pudo guardar', e?.message || 'Intenta de nuevo.');
       return false;
     }
   }
 
   function handleDeleteHabit(habitId) {
+    if (!uid) return;
     Alert.alert('Quitar hábito', '¿Quieres quitar este hábito de tu lista activa?', [
       { text: 'Cancelar', style: 'cancel' },
       {
@@ -146,8 +147,8 @@ export default function HabitsScreen({ navigation }) {
         onPress: async () => {
           setList((prev) => prev.filter((h) => h.id !== habitId));
           try {
-            await api.deleteHabit(userId, habitId);
-            refreshAll(userId);
+            await api.deleteHabit(uid, habitId);
+            await refreshAll?.(uid);
           } catch (_) {
             reload();
           }
@@ -237,51 +238,64 @@ export default function HabitsScreen({ navigation }) {
           {completedCount} de {list.length} hábitos completados. Sin prisa.
         </Text>
 
-       {/* Lista */}
-{list.map((habit) => {
-  const isDone = habit.status === 'completed';
-  const isSkipped = habit.status === 'skipped';
-  const shown = isDone ? habit.goal : habit.value;
-  const subtitle = isSkipped
-    ? 'Día libre · sin penalización'
-    : habit.goal > 1
-      ? `${shown}/${habit.goal} ${habit.unitPlural}`
-      : habit.subtitle;
+        {/* Lista */}
+        {list.map((habit) => {
+          const isDone = habit.status === 'completed';
+          const isSkipped = habit.status === 'skipped';
+          const shown = isDone ? habit.goal : habit.value;
+          const subtitle = isSkipped
+            ? 'Día libre · sin penalización'
+            : habit.goal > 1
+              ? `${shown}/${habit.goal} ${habit.unitPlural}`
+              : habit.subtitle;
 
-  return (
-    <TouchableOpacity
-      key={habit.id}
-      activeOpacity={0.7}
-      onPress={() => navigation.navigate('HabitDetail', { habitId: habit.id, date: selected })}
-      style={[
-        styles.habitCard,
-        {
-          backgroundColor: theme.card,
-          borderColor: isDone ? success : theme.border,
-          opacity: isSkipped ? 0.65 : 1,
-        },
-      ]}
-    >
-      <Ionicons name={habit.icon || 'sparkles-outline'} size={22} color={theme.primary} />
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.habitTitle, { color: theme.text }]}>{habit.title}</Text>
-        <Text style={[styles.habitSub, { color: theme.textMuted }]}>{subtitle}</Text>
-      </View>
-      {isToday && (
-        <TouchableOpacity onPress={() => handleDeleteHabit(habit.id)} hitSlop={10}>
-          <Ionicons name="trash-outline" size={17} color={theme.textMuted} />
-        </TouchableOpacity>
-      )}
-      <TouchableOpacity onPress={() => handleToggle(habit)} disabled={!isToday} hitSlop={10}>
-        <Ionicons
-          name={isDone ? 'checkmark-circle' : 'ellipse-outline'}
-          size={26}
-          color={isDone ? success : theme.border}
-        />
-      </TouchableOpacity>
-    </TouchableOpacity>
-  );
-})}
+          return (
+            <TouchableOpacity
+              key={habit.id}
+              activeOpacity={0.75}
+              onPress={() => navigation.navigate('HabitDetail', { habitId: habit.id, date: selected })}
+              style={[
+                styles.habitCard,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: isDone ? success : theme.border,
+                  opacity: isSkipped ? 0.65 : 1,
+                },
+              ]}
+            >
+              <Ionicons name={habit.icon || 'sparkles-outline'} size={22} color={theme.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.habitTitle, { color: theme.text }]}>{habit.title}</Text>
+                <Text style={[styles.habitSub, { color: theme.textMuted }]}>{subtitle}</Text>
+              </View>
+              {isToday && (
+                <TouchableOpacity
+                  onPress={(e) => {
+                    e?.stopPropagation?.();
+                    handleDeleteHabit(habit.id);
+                  }}
+                  hitSlop={10}
+                >
+                  <Ionicons name="trash-outline" size={17} color={theme.textMuted} />
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  handleToggle(habit);
+                }}
+                disabled={!isToday}
+                hitSlop={10}
+              >
+                <Ionicons
+                  name={isDone ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={26}
+                  color={isDone ? success : theme.border}
+                />
+              </TouchableOpacity>
+            </TouchableOpacity>
+          );
+        })}
 
         {/* Añadir hábito */}
         <TouchableOpacity
@@ -318,11 +332,11 @@ export default function HabitsScreen({ navigation }) {
         )}
       </ScrollView>
 
-     <AddHabitModal
-  visible={modalVisible}
-  onClose={() => setModalVisible(false)}
-  onSave={handleAddHabit}
-/>
+      <AddHabitModal
+        visible={modalVisible}
+        onClose={() => setModalVisible(false)}
+        onSave={handleAddHabit}
+      />
     </SafeAreaView>
   );
 }
@@ -353,11 +367,4 @@ const styles = StyleSheet.create({
   footerNote: { fontSize: 12, textAlign: 'center', marginTop: 6 },
   freeBtn: { alignSelf: 'center', borderRadius: 22, paddingVertical: 10, paddingHorizontal: 28 },
   freeBtnText: { fontSize: 14, fontWeight: '700' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 24 },
-  modalCard: { borderRadius: 24, padding: 20, gap: 12 },
-  modalTitle: { fontSize: 18, fontWeight: '800' },
-  input: { borderWidth: 1, borderRadius: 14, padding: 12, fontSize: 14 },
-  modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 16, marginTop: 4, alignItems: 'center' },
-  cancelBtn: { paddingVertical: 10, paddingHorizontal: 12 },
-  confirmBtn: { paddingVertical: 10, paddingHorizontal: 18, borderRadius: 18 },
 });

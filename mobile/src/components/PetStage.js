@@ -1,31 +1,48 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useApp } from '../context/AppContext';
 import PetAvatar from './PetAvatar';
-import { getDecor } from '../utils/catalog';
+import DecorScene from './DecorScene';
+import PetReactionFx from './PetReactionFx';
 
 export default function PetStage({
-  petId, mood, accessory, decor, styleKey = 'classic', size = 150, isPetting = false, children,
+  petId,
+  size = 150,
+  mood = 'calm',
+  accessory = null,
+  decor = null,
+  styleKey = 'classic',
+  isPetting = false,
+  reactionKey = 0,
+  reactionMode = 'pet',
+  children,
 }) {
   const { theme } = useApp();
-  const d = getDecor(decor);
 
   return (
     <View
       style={[
         styles.stage,
-        { backgroundColor: d ? d.bg : theme.card, borderColor: theme.border },
+        {
+          backgroundColor: theme.card,
+          borderColor: theme.border,
+        },
       ]}
     >
-      {d && <Text style={styles.scene}>{d.scene}</Text>}
+      <DecorScene decor={decor} fallbackBg={theme.card} />
+
+      <PetReactionFx triggerKey={reactionKey} mode={reactionMode} />
+
       <PetAvatar
         petId={petId}
+        size={size}
         mood={mood}
         accessory={accessory}
         styleKey={styleKey}
         isPetting={isPetting}
-        size={size}
+        circle={false}
       />
+
       {children}
     </View>
   );
@@ -33,13 +50,13 @@ export default function PetStage({
 
 const styles = StyleSheet.create({
   stage: {
+    width: '100%',
+    minHeight: 190,
+    borderRadius: 24,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 28,
-    borderWidth: 1.5,
-    paddingVertical: 22,
-    paddingHorizontal: 16,
     overflow: 'hidden',
+    paddingVertical: 14,
   },
-  scene: { fontSize: 22, letterSpacing: 8, marginBottom: 10, opacity: 0.9 },
 });

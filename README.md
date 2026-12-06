@@ -1,20 +1,119 @@
-# MIMOCARE — Bienestar a tu ritmo
+# 🌱 MimoCare
 
-**MIMOCARE** es una aplicación móvil multiplataforma diseñada para transformar el autocuidado en una experiencia personal, flexible y libre de juicios. A diferencia de las aplicaciones tradicionales que generan frustración o culpa ante el incumplimiento, MIMOCARE apuesta por el refuerzo positivo mediante un compañero virtual interactivo (**MIMO**) que evoluciona contigo y refleja tu estado emocional sin penalizarte.
+**MimoCare** es una aplicación móvil de bienestar emocional y seguimiento de hábitos diarios diseñada para acompañarte de forma amable y sin presión. A través de una mascota virtual personalizable (**MIMO**), la app convierte tus momentos de autocuidado, registros emocionales y rutinas saludables en progreso visual y recompensas.
 
-## Características principales
-* **Compañero virtual adaptativo (MIMO):** Mascota personalizable (especie, nombre y accesorios) cuyo estado de ánimo y energía responden a tus hábitos y check-ins diarios, invitándote al descanso cuando lo necesitas.
-* **Hábitos flexibles sin culpa:** Selección y seguimiento de rutinas diarias (hidratación, actividad física, sueño, pausas de respiración) con sistema de rachas flexibles (1 día libre semanal) y omisión sin castigo.
-* **Check-in y diario emocional:** Registro rápido (en máximo 3 toques) de estado de ánimo, nivel de energía y causas emocionales, incluyendo visualización de líneas de apoyo profesional en caso de ánimo bajo prolongado.
-* **Gamificación consciente:** Sistema de experiencia (XP), niveles y monedas canjeables por accesorios para tu compañero virtual.
-* **Funcionamiento Offline-First:** Registro completo de hábitos y emociones sin conexión a internet con sincronización posterior, además de soporte para modo invitado y modo oscuro.
+---
 
-## Estructura del repositorio
-* `backend/`: API REST con Node.js, Express y SQLite (`better-sqlite3`).
-* `mobile/`: Aplicación móvil (en desarrollo).
+## ✨ Características Principales
 
-## Ejecutar el Backend
-```bash
-cd backend
-npm install
-npm start
+* **🐾 Compañero Virtual Interactivo:** Elige entre 6 especies distintas (*Original, Gatito, Perrito, Tortuga, Panda y Conejito*) y personaliza su nombre. Puedes acariciarlo, alimentarlo y jugar con él mediante animaciones vectorizadas.
+* **🎨 Tienda y Clóset:** Personaliza a tu mascota con accesorios (*lentes, bufanda, coronita, flor, lazo, sombrero*), escenarios animados (*Jardín de Flores, Cielo, Nevado, Atardecer, Noche, Playa*) y 4 paletas de color (*Clásico, Bosque Menta, Atardecer, Noche Cósmica*).
+* **📈 Progresión Equilibrada:** Sistema de niveles con experiencia (EXP) progresiva y monedas virtuales que se obtienen al completar hábitos y realizar registros diarios.
+* **✅ Gestión de Hábitos:** Crea, edita y da seguimiento a tus hábitos diarios o semanales con metas personalizadas y progreso paso a paso.
+* **💛 Check-in Emocional y Bienestar:** Registro diario de estado de ánimo, nivel de energía y notas personales, con historial, estadísticas semanales/mensuales y acceso rápido a líneas de apoyo profesional.
+* **🔐 Autenticación Flexible y Privacidad (ARCO):**
+  * Inicio de sesión y registro con correo y contraseña (política de mínimo 8 caracteres).
+  * **Modo Invitado** con opción de vincular correo posteriormente (`linkWithCredential`) para conservar todo el progreso sin pérdida de datos.
+  * Soporte offline mediante caché local y herramientas de exportación o eliminación permanente de datos personales.
+
+---
+
+## 🛠️ Stack Tecnológico
+
+* **Frontend Móvil:** React Native + Expo (Expo Go)
+* **Navegación:** React Navigation
+* **Gráficos y Animaciones:** `react-native-svg` y Animated API
+* **Backend as a Service (BaaS):** Firebase Authentication y Cloud Firestore
+* **Almacenamiento Local:** `@react-native-async-storage/async-storage`
+* **Iconografía:** `@expo/vector-icons` (Ionicons)
+
+---
+
+## 📁 Estructura del Proyecto
+
+```text
+MimoCare/
+└── mobile/
+    ├── assets/
+    ├── src/
+    │   ├── components/
+    │   │   ├── AddHabitModal.js
+    │   │   ├── BreathingCard.js
+    │   │   ├── DecorScene.js
+    │   │   ├── MimoAvatar.js
+    │   │   ├── PetAvatar.js
+    │   │   ├── PetPicker.js
+    │   │   ├── PetReactionFx.js
+    │   │   ├── PetStage.js
+    │   │   └── PetSupportBubble.jsx
+    │   ├── context/
+    │   │   └── AppContext.js
+    │   ├── navigation/
+    │   │   └── AppNavigator.js
+    │   ├── screens/
+    │   │   ├── AuthScreen.js
+    │   │   ├── BreathingScreen.js
+    │   │   ├── CheckInModal.js
+    │   │   ├── CheckInScreens.js
+    │   │   ├── ClosetScreen.js
+    │   │   ├── HabitDetailScreen.js
+    │   │   ├── HabitsScreen.js
+    │   │   ├── HomeScreen.js
+    │   │   ├── OnboardingHabitsScreen.js
+    │   │   ├── OnboardingMimoScreen.js
+    │   │   ├── SettingsScreen.js
+    │   │   ├── StatsScreen.js
+    │   │   ├── StoreScreen.js
+    │   │   └── SummaryScreen.js
+    │   ├── services/
+    │   │   ├── api.js
+    │   │   └── firebase.js
+    │   ├── theme/
+    │   │   └── colors.js
+    │   └── utils/
+    │       ├── catalog.js
+    │       ├── habitPresets.js
+    │       ├── mimoPhrases.js
+    │       └── pets.js
+    ├── App.js
+    ├── app.json
+    ├── index.js
+    ├── package.json
+    └── README.md
+```
+
+---
+
+## 🚀 Instalación y Ejecución
+
+### Requisitos previos
+* [Node.js](https://nodejs.org/) (versión LTS recomendada)
+* Aplicación **Expo Go** instalada en tu dispositivo iOS o Android (o un emulador configurado)
+* Un proyecto configurado en [Firebase Console](https://console.firebase.google.com/) con **Authentication** (Correo/Contraseña y Anónimo habilitados) y **Cloud Firestore**
+
+### Pasos para correr el proyecto
+
+1. **Clona el repositorio y entra a la carpeta móvil:**
+   ```bash
+   git clone <https://github.com/Mochi-Pichy/MimoCare.git>
+   cd MimoCare/mobile
+   ```
+
+2. **Instala las dependencias:**
+   ```bash
+   npm install
+   ```
+
+3. **Inicia el servidor de desarrollo de Expo:**
+   ```bash
+   npx expo start
+   ```
+
+4. **Abre la aplicación:**
+   Escanea el código QR generado en la terminal utilizando la cámara de tu iPhone o la app **Expo Go** en Android.
+
+---
+
+## 📄 Privacidad y Derechos
+
+MimoCare integra mecanismos para que el usuario mantenga el control total de su información personal, permitiendo consultar, exportar en formato JSON o eliminar definitivamente su cuenta y registros asociados desde la pantalla de **Configuración**.

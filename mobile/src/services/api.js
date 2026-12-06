@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signInAnonymously,
   sendPasswordResetEmail, signOut, deleteUser,
+  EmailAuthProvider, linkWithCredential,
 } from 'firebase/auth';
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where,
@@ -18,6 +19,11 @@ const weekdayIdx = (s) => {
   return (new Date(y, m - 1, d).getDay() + 6) % 7; // 0 = lunes
 };
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+export const getXpRequiredForLevel = (level = 1) => {
+  const lvl = Math.max(1, Number(level) || 1);
+  return Math.round(200 * Math.pow(1.3, lvl - 1));
+};
 
 const userRef = (uid) => doc(db, 'users', uid);
 const habitsCol = (uid) => collection(db, 'users', uid, 'habits');
@@ -39,17 +45,24 @@ const NEW_MIMO = {
 
 const AUTH_ERRORS = {
   'auth/email-already-in-use': 'El correo ya está registrado',
+  'auth/credential-already-in-use': 'Ese correo ya está vinculado a otra cuenta',
   'auth/invalid-credential': 'Credenciales incorrectas',
   'auth/wrong-password': 'Credenciales incorrectas',
   'auth/user-not-found': 'Credenciales incorrectas',
   'auth/invalid-email': 'Correo no válido',
   'auth/missing-email': 'Escribe tu correo',
   'auth/missing-password': 'Escribe tu contraseña',
-  'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres',
+  'auth/weak-password': 'La contraseña debe tener al menos 8 caracteres',
   'auth/too-many-requests': 'Demasiados intentos, espera un momento',
   'auth/network-request-failed': 'Sin conexión',
 };
 const fail = (e) => { throw new Error(AUTH_ERRORS[e.code] || e.message); };
+
+function validatePasswordMin8(password) {
+  if (!password || password.length < 8) {
+    throw new Error('La contraseña debe tener al menos 8 caracteres');
+  }
+}
 
 async function createUserDoc(uid, data) {
   await setDoc(userRef(uid), { ...data, createdAt: serverTimestamp(), mimo: NEW_MIMO });
@@ -59,11 +72,11 @@ async function rewardMimo(uid, xpGain = 20, coinsGain = 10, extra = {}) {
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(userRef(uid));
     const m = { ...NEW_MIMO, ...(snap.data()?.mimo || {}) };
-    let xp = (m.xp ?? 0) + xpGain;
-    let level = m.level ?? 1;
-    if (xp >= 200) {
-      level += Math.floor(xp / 200);
-      xp = xp % 200;
+    let xp = Math.max(0, m.xp ?? 0) + Math.max(0, xpGain);
+    let level = Math.max(1, m.level ?? 1);
+    while (xp >= getXpRequiredForLevel(level)) {
+      xp -= getXpRequiredForLevel(level);
+      level += 1;
     }
     const mimo = {
       ...m,
@@ -115,14 +128,15 @@ export const api = {
   // Auth
   async register(email, password, name = '') {
     try {
-      const { user } = await createUserWithEmailAndPassword(auth, email, password);
-      await createUserDoc(user.uid, { name, email, isGuest: false });
-      return { userId: user.uid, email, isFirstLogin: true };
+      validatePasswordMin8(password);
+      const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      await createUserDoc(user.uid, { name: name.trim(), email: email.trim(), isGuest: false });
+      return { userId: user.uid, email: email.trim(), isFirstLogin: true };
     } catch (e) { fail(e); }
   },
   async login(email, password) {
     try {
-      const { user } = await signInWithEmailAndPassword(auth, email, password);
+      const { user } = await signInWithEmailAndPassword(auth, email.trim(), password);
       const habits = await getDocs(habitsCol(user.uid));
       return { userId: user.uid, email: user.email, isFirstLogin: habits.empty };
     } catch (e) { fail(e); }
@@ -134,8 +148,28 @@ export const api = {
       return { userId: user.uid, isGuest: true, isFirstLogin: true };
     } catch (e) { fail(e); }
   },
+  async linkAccount(email, password, name = '') {
+    try {
+      const current = auth.currentUser;
+      if (!current) throw new Error('No hay una sesión activa para vincular');
+      const cleanEmail = email.trim();
+      if (!cleanEmail) throw new Error('Escribe tu correo');
+      validatePasswordMin8(password);
+
+      const credential = EmailAuthProvider.credential(cleanEmail, password);
+      const { user } = await linkWithCredential(current, credential);
+      const patch = {
+        email: cleanEmail,
+        isGuest: false,
+        linkedAt: serverTimestamp(),
+      };
+      if (name.trim()) patch.name = name.trim();
+      await updateDoc(userRef(user.uid), patch);
+      return { userId: user.uid, email: cleanEmail, isGuest: false };
+    } catch (e) { fail(e); }
+  },
   async resetPassword(email) {
-    try { await sendPasswordResetEmail(auth, email); } catch (e) { fail(e); }
+    try { await sendPasswordResetEmail(auth, email.trim()); } catch (e) { fail(e); }
   },
   logout: () => signOut(auth),
 
@@ -316,6 +350,7 @@ export const api = {
       name: d.name || '',
       email: d.email || auth.currentUser?.email || '',
       isGuest: d.isGuest === true,
+      avatar: d.avatar || '',
     };
   },
 

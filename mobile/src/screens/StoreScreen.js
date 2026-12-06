@@ -1,26 +1,35 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, ScrollView, Alert, ActivityIndicator, StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import { api } from '../services/api';
+import { api, saveCache } from '../services/api';
 import PetStage from '../components/PetStage';
 import { getPet } from '../utils/pets';
 import { ACCESSORIES, DECORATIONS, STYLES } from '../utils/catalog';
 
-export default function StoreScreen({ navigation }) {
-  const { theme, userId, mimo, setMimo } = useApp();
-  const [tab, setTab] = useState('acc');
+export default function StoreScreen({ navigation, route }) {
+  const { theme, userId, mimo, setMimo, refreshAll } = useApp();
+  const initialTab = route?.params?.initialTab || 'acc';
+  const [tab, setTab] = useState(initialTab);
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (route?.params?.initialTab) {
+      setTab(route.params.initialTab);
+      setSelected(null);
+    }
+  }, [route?.params?.initialTab]);
+
+  const uid = userId || api.getCurrentUserId?.();
   const onPrimary = theme.onPrimary || '#fff';
   const success = theme.success || theme.primary;
-  const species = getPet(mimo.species).id;
-  const owned = mimo.owned ?? [];
-  const coins = mimo.coins ?? 0;
+  const species = getPet(mimo?.species).id;
+  const owned = mimo?.owned ?? [];
+  const coins = mimo?.coins ?? 0;
   const has = (it) => it.cost === 0 || owned.includes(it.id);
 
   const CFG = {
@@ -28,18 +37,19 @@ export default function StoreScreen({ navigation }) {
     decor: { slot: 'decor',     items: DECORATIONS },
     style: { slot: 'style',     items: STYLES.filter((s) => s.cost > 0) },
   };
-  const cfg = CFG[tab];
+  const cfg = CFG[tab] || CFG.acc;
   const selectedItem = cfg.items.find((i) => i.id === selected) || null;
 
+  // Siempre disponible para todas las especies
   const tabs = [
     { k: 'acc', l: 'Accesorios' },
     { k: 'decor', l: 'Decoración' },
+    { k: 'style', l: 'Color' },
   ];
-  if (species === 'original') tabs.push({ k: 'style', l: 'Color' });
 
-  const previewAcc = tab === 'acc' && selected ? selected : mimo.equipped_accessory;
-  const previewDecor = tab === 'decor' && selected ? selected : mimo.equipped_decor;
-  const previewStyle = tab === 'style' && selected ? selected : mimo.style_key || 'classic';
+  const previewAcc = tab === 'acc' && selected ? selected : mimo?.equipped_accessory;
+  const previewDecor = tab === 'decor' && selected ? selected : mimo?.equipped_decor;
+  const previewStyle = tab === 'style' && selected ? selected : mimo?.style_key || 'classic';
 
   function changeTab(k) {
     setTab(k);
@@ -57,18 +67,32 @@ export default function StoreScreen({ navigation }) {
 
   async function handleBuy() {
     if (actionDisabled) return;
+    if (!uid) {
+      Alert.alert('Sesión no encontrada', 'Vuelve a iniciar sesión para comprar.');
+      return;
+    }
     setBusy(true);
     try {
-      await api.buyItem(userId, selectedItem.id, selectedItem.cost);
-      const updated = await api.equipItem(userId, cfg.slot, selectedItem.id); // se equipa al comprar
-      setMimo((prev) => ({ ...prev, ...updated }));
+      await api.buyItem(uid, selectedItem.id, selectedItem.cost);
+      const updated = await api.equipItem(uid, cfg.slot, selectedItem.id);
+      setMimo((prev) => {
+        const nextStyle = cfg.slot === 'style' ? selectedItem.id : (updated?.style_key ?? prev?.style_key);
+        const merged = {
+          ...prev,
+          ...updated,
+          style_key: nextStyle,
+        };
+        saveCache({ mimo: merged });
+        return merged;
+      });
+      await refreshAll?.(uid);
       setSelected(null);
       Alert.alert(
         '¡Listo!',
-        `${selectedItem.label} ya es tuyo y ${mimo.name || 'MIMO'} lo lleva puesto. Puedes cambiarlo en el Closet.`
+        `${selectedItem.label} ya es tuyo y ${mimo?.name || 'MIMO'} lo lleva puesto. Puedes cambiarlo en el Closet.`
       );
     } catch (e) {
-      Alert.alert('No se pudo comprar', e.message);
+      Alert.alert('No se pudo comprar', e?.message || 'Intenta de nuevo.');
     } finally {
       setBusy(false);
     }
@@ -90,14 +114,14 @@ export default function StoreScreen({ navigation }) {
 
         <PetStage
           petId={species}
-          mood={mimo.mood_state}
+          mood={mimo?.mood_state}
           accessory={previewAcc}
           decor={previewDecor}
           styleKey={previewStyle}
           size={130}
         />
         <Text style={[styles.hint, { color: theme.textMuted }]}>
-          Toca un artículo para probárselo a {mimo.name || 'MIMO'} antes de comprarlo.
+          Toca un artículo para probárselo a {mimo?.name || 'MIMO'} antes de comprarlo.
         </Text>
 
         <View style={styles.tabs}>
