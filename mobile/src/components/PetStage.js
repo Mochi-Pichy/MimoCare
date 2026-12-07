@@ -15,6 +15,7 @@ export default function PetStage({
   isPetting = false,
   reactionKey = 0,
   reactionMode = 'pet',
+  transparentBg = true,
   children,
 }) {
   const { theme } = useApp();
@@ -24,12 +25,12 @@ export default function PetStage({
       style={[
         styles.stage,
         {
-          backgroundColor: theme.card,
-          borderColor: theme.border,
+          backgroundColor: transparentBg ? 'transparent' : theme.card,
+          borderColor: 'transparent',
         },
       ]}
     >
-      <DecorScene decor={decor} fallbackBg={theme.card} />
+      {decor ? <DecorScene decor={decor} fallbackBg="transparent" /> : null}
 
       <PetReactionFx triggerKey={reactionKey} mode={reactionMode} />
 
@@ -53,7 +54,6 @@ const styles = StyleSheet.create({
     width: '100%',
     minHeight: 190,
     borderRadius: 24,
-    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

@@ -200,7 +200,7 @@ export default function MimoAvatar({
           : STYLE_THEMES[styleKey] || STYLE_THEMES.classic;
 
   const stroke = pal.outline;
-  const eyesClosed = isPetting || mood === 'happy' || mood === 'excited';
+  const eyesClosed = Boolean(isPetting);
   const isSad = mood === 'sad';
   const isTired = mood === 'tired';
 
@@ -397,7 +397,7 @@ export default function MimoAvatar({
               <Circle cx="31" cy="111" r="4" fill={pal.accent} />
             </AnimatedG>
             <AnimatedG style={{ transform: [{ rotate: rightHandDeg }], transformOrigin: '128px 106px' }}>
-              <Ellipse cx="138" cy="108" rx="11" ry="8" transform="rotate(18 138 108)" fill={pal.accent} stroke={stroke} strokeWidth="3.8" />
+              <Ellipse cx="138" cy="108" rx="11" ry="8" transform="rotate(18 138 108)" fill={pal.belly} stroke={stroke} strokeWidth="3.8" />
             </AnimatedG>
 
             <Rect x="42" y="38" width="88" height="110" rx="44" fill={`url(#${bellyId})`} stroke={stroke} strokeWidth="4.2" />
@@ -517,16 +517,38 @@ export default function MimoAvatar({
         <Ellipse cx="60" cy={cheekY} rx="8" ry="5" fill={pal.cheek} opacity={isPetting ? 0.95 : 0.78} />
         <Ellipse cx="112" cy={cheekY} rx="8" ry="5" fill={pal.cheek} opacity={isPetting ? 0.95 : 0.78} />
 
-        {/* Ojos */}
+        {/* Ojos: párpados delgados en blanco cuando es panda y cierra los ojos */}
         {eyesClosed ? (
           <G>
-            <Path d={`M 61 ${eyeY + 2} Q 68 ${eyeY - 7} 75 ${eyeY + 2}`} fill="none" stroke={stroke} strokeWidth="4" strokeLinecap="round" />
-            <Path d={`M 97 ${eyeY + 2} Q 104 ${eyeY - 7} 111 ${eyeY + 2}`} fill="none" stroke={stroke} strokeWidth="4" strokeLinecap="round" />
+            <Path
+              d={`M 62 ${eyeY + 1} Q 68 ${eyeY - 5} 74 ${eyeY + 1}`}
+              fill="none"
+              stroke={isPanda ? '#FFFFFF' : stroke}
+              strokeWidth={isPanda ? '2.4' : '3.4'}
+              strokeLinecap="round"
+            />
+            <Path
+              d={`M 98 ${eyeY + 1} Q 104 ${eyeY - 5} 110 ${eyeY + 1}`}
+              fill="none"
+              stroke={isPanda ? '#FFFFFF' : stroke}
+              strokeWidth={isPanda ? '2.4' : '3.4'}
+              strokeLinecap="round"
+            />
           </G>
         ) : isTired ? (
           <G>
-            <Path d={`M 61 ${eyeY} L 75 ${eyeY}`} stroke={stroke} strokeWidth="3.8" strokeLinecap="round" />
-            <Path d={`M 97 ${eyeY} L 111 ${eyeY}`} stroke={stroke} strokeWidth="3.8" strokeLinecap="round" />
+            <Path
+              d={`M 62 ${eyeY} L 74 ${eyeY}`}
+              stroke={isPanda ? '#FFFFFF' : stroke}
+              strokeWidth={isPanda ? '2.4' : '3.4'}
+              strokeLinecap="round"
+            />
+            <Path
+              d={`M 98 ${eyeY} L 110 ${eyeY}`}
+              stroke={isPanda ? '#FFFFFF' : stroke}
+              strokeWidth={isPanda ? '2.4' : '3.4'}
+              strokeLinecap="round"
+            />
           </G>
         ) : (
           <G>
@@ -550,7 +572,7 @@ export default function MimoAvatar({
           <Path d={`M 77 ${mouthY + 2} Q 81.5 ${mouthY + 7.5} 86 ${mouthY + 2} Q 90.5 ${mouthY + 7.5} 95 ${mouthY + 2}`} fill="none" stroke={stroke} strokeWidth="3.4" strokeLinecap="round" />
         )}
 
-        {/* ACCESORIOS UNIFORMES Y BIEN VISIBLES PARA TODAS LAS MASCOTAS */}
+        {/* ACCESORIOS */}
         {accessory === 'crown' && (
           <G>
             <Path
@@ -572,7 +594,6 @@ export default function MimoAvatar({
           </G>
         )}
 
-        {/* Lentes de sol oscuros uniformes */}
         {accessory === 'glasses' && (
           <G>
             <Rect
@@ -601,10 +622,8 @@ export default function MimoAvatar({
           </G>
         )}
 
-       {/* Bufanda roja envolvente para todas las mascotas */}
         {accessory === 'scarf' && (
           <G>
-            {/* Caída lateral */}
             <Path
               d={`M 99 ${isBunny ? 115 : 110} L 106 ${isBunny ? 136 : 131} L 118 ${isBunny ? 132 : 127} L 111 ${isBunny ? 114 : 109} Z`}
               fill="#E63946"
@@ -612,7 +631,6 @@ export default function MimoAvatar({
               strokeWidth="3.6"
               strokeLinejoin="round"
             />
-            {/* Banda que rodea de lado a lado el cuerpo */}
             <Path
               d={`M 41 ${isBunny ? 104 : 99} Q 86 ${isBunny ? 111 : 106} 131 ${isBunny ? 104 : 99} L 130 ${isBunny ? 115 : 110} Q 86 ${isBunny ? 122 : 117} 42 ${isBunny ? 115 : 110} Z`}
               fill="#E63946"
@@ -620,7 +638,6 @@ export default function MimoAvatar({
               strokeWidth="3.6"
               strokeLinejoin="round"
             />
-            {/* Detalle de nudo/pliegue */}
             <Rect
               x="97"
               y={isBunny ? 103 : 98}

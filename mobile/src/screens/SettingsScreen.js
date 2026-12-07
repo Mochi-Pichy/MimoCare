@@ -1,7 +1,7 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, Switch, TouchableOpacity, StyleSheet, ScrollView, Alert, Linking, Share,
-  Modal, TextInput, ActivityIndicator,
+  Modal, TextInput, ActivityIndicator, Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -13,14 +13,42 @@ import { api } from '../services/api';
 
 const AVATAR_OPTIONS = ['🌱', '🌸', '🌙', '☀️', '🐾', '✨', '🍵', '💜'];
 
+const SPECIES_BURSTS = {
+  conejito: ['🐰', '🥕', '✨', '🍀'],
+  conejo: ['🐰', '🥕', '✨', '🍀'],
+  bunny: ['🐰', '🥕', '✨', '🍀'],
+  rabbit: ['🐰', '🥕', '✨', '🍀'],
+  panda: ['🐼', '🎋', '✨', '🍀'],
+  gatito: ['🐱', '🐟', '✨', '🍀'],
+  cat: ['🐱', '🐟', '✨', '🍀'],
+  perrito: ['🐶', '🦴', '✨', '🍀'],
+  dog: ['🐶', '🦴', '✨', '🍀'],
+  tortuga: ['🐢', '🍀', '✨', '🌿'],
+  turtle: ['🐢', '🍀', '✨', '🌿'],
+  original: ['🌱', '✨', '🍀', '🩷'],
+};
+
+const ING_SECTION_TITLE = 'Mode ingénieure qui code';
+
+const ING_TRACK = {
+  title: 'Brille beau',
+  subtitle: 'Brille plus qu’une paillette de strip-teaseuse',
+};
+
 export default function SettingsScreen({ navigation }) {
   const {
-    theme, userId, darkMode, setDarkMode,
+    theme, userId, mimo, darkMode, setDarkMode,
     remindersEnabled, setRemindersEnabled, resetSessionState,
   } = useApp();
   const [profile, setProfile] = useState({ name: '', email: '', isGuest: false, avatar: '' });
   const [dailySummary, setDailySummary] = useState(true);
   const [busy, setBusy] = useState(false);
+
+  // Estado de "Brille beau" + lluvia temática de emojis al dar play
+  const [isPlayingIngTrack, setIsPlayingIngTrack] = useState(false);
+  const [burstItems, setBurstItems] = useState([]);
+  const burstAnim = useRef(new Animated.Value(0)).current;
+  const soundRef = useRef(null);
 
   // Estado para modal de editar perfil
   const [editModalVisible, setEditModalVisible] = useState(false);
@@ -47,6 +75,58 @@ export default function SettingsScreen({ navigation }) {
   }, [userId]);
 
   useFocusEffect(loadUserProfile);
+
+  useEffect(() => {
+    return () => {
+      try {
+        if (soundRef.current?.unloadAsync) {
+          soundRef.current.unloadAsync();
+        }
+      } catch (_) {}
+    };
+  }, []);
+
+  function triggerSpeciesBurst() {
+    const speciesKey = (mimo?.species || 'original').toLowerCase();
+    const icons = SPECIES_BURSTS[speciesKey] || SPECIES_BURSTS.original;
+    const stamp = Date.now();
+    const items = [
+      { id: `${stamp}-a`, emoji: icons[0], left: '12%', top: 6 },
+      { id: `${stamp}-b`, emoji: icons[1], left: '34%', top: 14 },
+      { id: `${stamp}-c`, emoji: '✨', left: '56%', top: 4 },
+      { id: `${stamp}-d`, emoji: '🍀', left: '78%', top: 12 },
+    ];
+    setBurstItems(items);
+    burstAnim.setValue(0);
+    Animated.timing(burstAnim, {
+      toValue: 1,
+      duration: 1100,
+      useNativeDriver: true,
+    }).start(() => {
+      setBurstItems([]);
+    });
+  }
+
+  async function handleToggleIngTrack() {
+    try {
+      setIsPlayingIngTrack((prev) => {
+        const next = !prev;
+        if (next) triggerSpeciesBurst();
+        return next;
+      });
+    } catch (_) {
+      setIsPlayingIngTrack(false);
+    }
+  }
+
+  const burstTranslateY = burstAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [6, -26],
+  });
+  const burstOpacity = burstAnim.interpolate({
+    inputRange: [0, 0.8, 1],
+    outputRange: [1, 0.9, 0],
+  });
 
   const displayName = profile.isGuest ? 'Invitado' : profile.name || 'Mi cuenta';
   const initial = (displayName[0] || 'M').toUpperCase();
@@ -275,6 +355,53 @@ export default function SettingsScreen({ navigation }) {
           </View>
         </View>
 
+        {/* Mode ingénieure qui code: Brille beau */}
+        <Text style={[styles.section, { color: theme.text }]}>{ING_SECTION_TITLE}</Text>
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border, overflow: 'visible' }]}>
+          {burstItems.map((item) => (
+            <Animated.Text
+              key={item.id}
+              style={[
+                styles.burstEmoji,
+                {
+                  left: item.left,
+                  top: item.top,
+                  opacity: burstOpacity,
+                  transform: [{ translateY: burstTranslateY }],
+                },
+              ]}
+            >
+              {item.emoji}
+            </Animated.Text>
+          ))}
+
+          <View style={styles.row}>
+            <Ionicons name="sparkles-outline" size={22} color={theme.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowLabel, { color: theme.text, flex: 0 }]}>{ING_TRACK.title}</Text>
+              <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+                {isPlayingIngTrack
+                  ? `${ING_TRACK.subtitle} · Reproduciendo`
+                  : ING_TRACK.subtitle}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={handleToggleIngTrack}
+              style={[styles.audioBtn, { backgroundColor: theme.primary }]}
+              activeOpacity={0.85}
+            >
+              <Ionicons
+                name={isPlayingIngTrack ? 'pause' : 'play'}
+                size={16}
+                color={onPrimary}
+              />
+              <Text style={[styles.audioBtnText, { color: onPrimary }]}>
+                {isPlayingIngTrack ? 'Pausar' : 'Play'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
         {/* Legal */}
         <Text style={[styles.section, { color: theme.text }]}>Legal</Text>
         <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -470,6 +597,17 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowLabel: { flex: 1, fontSize: 15, fontWeight: '600' },
   rowSub: { fontSize: 12 },
+  burstEmoji: {
+    position: 'absolute',
+    fontSize: 22,
+    zIndex: 25,
+    pointerEvents: 'none',
+  },
+  audioBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16,
+  },
+  audioBtnText: { fontSize: 12.5, fontWeight: '700' },
   linkRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   linkText: { fontSize: 15, fontWeight: '700' },
   deleteBtn: {

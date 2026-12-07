@@ -1,10 +1,18 @@
 import React, { useCallback, useRef, useState, useEffect } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, Animated, Alert, PanResponder,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  Animated,
+  Alert,
+  PanResponder,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { useApp } from '../context/AppContext';
@@ -22,6 +30,41 @@ const SNACKS = [
 ];
 const TOYS = ['⚽', '🪀', '✨', '🎈'];
 
+const BRILLE_PHRASES = [
+  'Brille plus qu’une paillette de strip-teaseuse',
+  'Eres la mera verdura del caldo ✨',
+  'Eres el sol de mi vida ☀️',
+  'Eres la luz de mis ojos miopes 💡',
+  'Eres la cereza del pastel 🍒',
+  'Eres la flor más bonita del jardín 🌸',
+  'Eres la estrella que ilumina la pinshi noche 🌟',
+  'donde pisa una leona, una gata no borra la huella 🐾',
+  'Eres el unicornio de todas mis palidas 🦄',
+  'Brilla màs que las laminas de tu casa',
+];
+
+const PET_PARTICLES = {
+  conejito: ['🐰', '🥕', '✨', '🍀'],
+  conejo: ['🐰', '🥕', '✨', '🍀'],
+  bunny: ['🐰', '🥕', '✨', '🍀'],
+  rabbit: ['🐰', '🥕', '✨', '🍀'],
+  panda: ['🐼', '🎋', '✨', '🍀'],
+  gatito: ['🐱', '🐟', '✨', '🍀'],
+  cat: ['🐱', '🐟', '✨', '🍀'],
+  perrito: ['🐶', '🦴', '✨', '🍀'],
+  dog: ['🐶', '🦴', '✨', '🍀'],
+  tortuga: ['🐢', '🍀', '✨', '🌿'],
+  turtle: ['🐢', '🍀', '✨', '🌿'],
+  original: ['🌱', '✨', '🍀', '🩷'],
+};
+
+const STAGE_COLORS = [
+  { key: 'white', label: 'Blanco', color: '#FFFFFF' },
+  { key: 'mint', label: 'Menta', color: '#D8F5EA' },
+  { key: 'lilac', label: 'Lila', color: '#EAE4FA' },
+  { key: 'orange', label: 'Naranja', color: '#FFE5D4' },
+];
+
 const pad = (n) => String(n).padStart(2, '0');
 const todayStr = () => {
   const d = new Date();
@@ -34,27 +77,43 @@ const greeting = () => {
 
 export default function HomeScreen({ navigation }) {
   const { theme, userId, mimo, setMimo, mimoQuote, habits, offlineBanner, refreshAll } = useApp();
-  const [petMessage, setPetMessage] = useState('');
+  const [petMessage, setPetMessage] = useState(BRILLE_PHRASES[0]);
+  const [brilleIndex, setBrilleIndex] = useState(1);
   const [isPetting, setIsPetting] = useState(false);
   const [tempMood, setTempMood] = useState(null);
   const [checkIn, setCheckIn] = useState(null);
-  const [activeMode, setActiveMode] = useState(null); // null | 'feed' | 'play'
+  const [activeMode, setActiveMode] = useState(null);
   const [playScore, setPlayScore] = useState(0);
   const [toyPos, setToyPos] = useState({ left: '42%', top: '20%', emoji: '⚽' });
   const [fxKey, setFxKey] = useState(0);
   const [fxMode, setFxMode] = useState('pet');
+  const [stageColorKey, setStageColorKey] = useState('white');
+  const [particles, setParticles] = useState([]);
 
   const uid = userId || api.getCurrentUserId?.();
   const toyBounce = useRef(new Animated.Value(1)).current;
+  const particleFloat = useRef(new Animated.Value(0)).current;
   const petTimerRef = useRef(null);
   const lastRubRef = useRef(0);
   const mimoRef = useRef(mimo);
   const name = mimo?.name || 'MIMO';
   const success = theme.success || theme.primary;
 
+  const colorStorageKey = `@mimocare_stage_color_${uid || 'guest'}`;
+  const currentStageColor = STAGE_COLORS.find((c) => c.key === stageColorKey) || STAGE_COLORS[0];
+
   useEffect(() => {
     mimoRef.current = mimo;
   }, [mimo]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const savedColor = await AsyncStorage.getItem(colorStorageKey);
+        if (savedColor) setStageColorKey(savedColor);
+      } catch (_) {}
+    })();
+  }, [colorStorageKey]);
 
   useEffect(() => {
     return () => {
@@ -70,9 +129,38 @@ export default function HomeScreen({ navigation }) {
     }, [uid, refreshAll])
   );
 
+  async function handleSelectStageColor(key) {
+    setStageColorKey(key);
+    try {
+      await AsyncStorage.setItem(colorStorageKey, key);
+    } catch (_) {}
+  }
+
+  function spawnParticles() {
+    const speciesKey = (mimoRef.current?.species || 'original').toLowerCase();
+    const pool = PET_PARTICLES[speciesKey] || PET_PARTICLES.original;
+    const idBase = Date.now();
+    const batch = [
+      { id: `${idBase}-1`, emoji: pool[0], left: '16%', top: '24%' },
+      { id: `${idBase}-2`, emoji: pool[1], left: '72%', top: '20%' },
+      { id: `${idBase}-3`, emoji: pool[2], left: '42%', top: '8%' },
+      { id: `${idBase}-4`, emoji: pool[3], left: '58%', top: '34%' },
+    ];
+    setParticles(batch);
+    particleFloat.setValue(0);
+    Animated.timing(particleFloat, {
+      toValue: 1,
+      duration: 950,
+      useNativeDriver: true,
+    }).start(() => {
+      setParticles([]);
+    });
+  }
+
   function triggerVectorFx(mode = 'pet') {
     setFxMode(mode);
     setFxKey((k) => k + 1);
+    spawnParticles();
   }
 
   function startReactionMoment({ mood = 'happy', duration = 1250, fx = 'pet' }) {
@@ -84,6 +172,14 @@ export default function HomeScreen({ navigation }) {
       setIsPetting(false);
       setTempMood(null);
     }, duration);
+  }
+
+  function handleCyclePhrase() {
+    const nextPhrase = BRILLE_PHRASES[brilleIndex % BRILLE_PHRASES.length];
+    setBrilleIndex((i) => i + 1);
+    setPetMessage(nextPhrase);
+    spawnParticles();
+    startReactionMoment({ mood: 'great', duration: 1150, fx: 'pet' });
   }
 
   async function persistMimoRewardToFirestore(updatedMimo) {
@@ -229,6 +325,15 @@ export default function HomeScreen({ navigation }) {
   const xpPct = Math.min(100, (currentXp / neededXp) * 100);
   const displayedMood = tempMood || mimo?.mood_state;
 
+  const particleTranslateY = particleFloat.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -28],
+  });
+  const particleOpacity = particleFloat.interpolate({
+    inputRange: [0, 0.75, 1],
+    outputRange: [1, 0.85, 0],
+  });
+
   const actions = [
     { key: 'play', label: 'Jugar', icon: 'football-outline' },
     { key: 'feed', label: 'Alimentar', icon: 'restaurant-outline' },
@@ -259,38 +364,93 @@ export default function HomeScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {/* Mascota interactiva */}
+        {/* Rectángulo con color suave */}
         <View {...petPanResponder.panHandlers} style={styles.stageWrapper}>
-          <TouchableOpacity activeOpacity={0.95} onPress={() => triggerPetReaction(false)}>
-            <PetStage
-              petId={mimo?.species}
-              mood={displayedMood}
-              accessory={mimo?.equipped_accessory}
-              decor={mimo?.equipped_decor}
-              isPetting={isPetting}
-              reactionKey={fxKey}
-              reactionMode={fxMode}
-              size={170}
-              styleKey={mimo?.style_key || 'classic'}
-            >
-              {activeMode === 'play' && (
-                <Animated.View
+          <View
+            style={[
+              styles.stageBox,
+              {
+                borderColor: theme.border,
+                backgroundColor: currentStageColor.color,
+              },
+            ]}
+          >
+            {particles.map((p) => (
+              <Animated.Text
+                key={p.id}
+                style={[
+                  styles.particle,
+                  {
+                    left: p.left,
+                    top: p.top,
+                    opacity: particleOpacity,
+                    transform: [{ translateY: particleTranslateY }],
+                    zIndex: 3,
+                  },
+                ]}
+              >
+                {p.emoji}
+              </Animated.Text>
+            ))}
+
+            <View style={{ zIndex: 2, alignItems: 'center', justifyContent: 'center' }}>
+              <TouchableOpacity activeOpacity={0.95} onPress={() => triggerPetReaction(false)}>
+                <PetStage
+                  petId={mimo?.species}
+                  mood={displayedMood}
+                  accessory={mimo?.equipped_accessory}
+                  decor={mimo?.equipped_decor}
+                  isPetting={isPetting}
+                  reactionKey={fxKey}
+                  reactionMode={fxMode}
+                  size={170}
+                  styleKey={mimo?.style_key || 'classic'}
+                  transparentBg={true}
+                >
+                  {activeMode === 'play' && (
+                    <Animated.View
+                      style={[
+                        styles.toyFloating,
+                        {
+                          left: toyPos.left,
+                          top: toyPos.top,
+                          transform: [{ scale: toyBounce }],
+                        },
+                      ]}
+                    >
+                      <TouchableOpacity onPress={handleTapToy} hitSlop={12}>
+                        <Text style={{ fontSize: 32 }}>{toyPos.emoji}</Text>
+                      </TouchableOpacity>
+                    </Animated.View>
+                  )}
+                </PetStage>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Selector de color para el rectángulo */}
+          <View style={styles.colorRow}>
+            {STAGE_COLORS.map((c) => {
+              const active = c.key === stageColorKey;
+              return (
+                <TouchableOpacity
+                  key={c.key}
+                  onPress={() => handleSelectStageColor(c.key)}
                   style={[
-                    styles.toyFloating,
+                    styles.colorChip,
                     {
-                      left: toyPos.left,
-                      top: toyPos.top,
-                      transform: [{ scale: toyBounce }],
+                      backgroundColor: active ? theme.cardMint : theme.card,
+                      borderColor: active ? theme.primary : theme.border,
                     },
                   ]}
                 >
-                  <TouchableOpacity onPress={handleTapToy} hitSlop={12}>
-                    <Text style={{ fontSize: 32 }}>{toyPos.emoji}</Text>
-                  </TouchableOpacity>
-                </Animated.View>
-              )}
-            </PetStage>
-          </TouchableOpacity>
+                  <View style={[styles.colorDot, { backgroundColor: c.color, borderColor: theme.border }]} />
+                  <Text style={[styles.colorChipText, { color: theme.text }]}>{c.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
           <Text style={[styles.rubHint, { color: theme.textMuted }]}>
             {activeMode === 'play'
               ? `Jugando · Puntos: ${playScore}`
@@ -303,7 +463,7 @@ export default function HomeScreen({ navigation }) {
           mimo={mimo}
           theme={theme}
           customPhrase={petMessage || mimoQuote}
-          onCycle={() => setPetMessage('')}
+          onCycle={handleCyclePhrase}
         />
 
         {/* Nivel */}
@@ -466,7 +626,44 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1,
   },
   coinsText: { fontSize: 15, fontWeight: '800' },
-  stageWrapper: { alignItems: 'center', gap: 4 },
+  stageWrapper: { alignItems: 'center', gap: 8 },
+  stageBox: {
+    width: '100%',
+    minHeight: 240,
+    borderRadius: 28,
+    borderWidth: 1.5,
+    paddingVertical: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  particle: {
+    position: 'absolute',
+    fontSize: 20,
+    pointerEvents: 'none',
+  },
+  colorRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  colorChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  colorDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 1,
+  },
+  colorChipText: { fontSize: 11.5, fontWeight: '700' },
   rubHint: { fontSize: 11.5, fontStyle: 'italic' },
   toyFloating: { position: 'absolute', zIndex: 15 },
   levelRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
